@@ -7,10 +7,11 @@ import logging
 import socket
 import time
 from dataclasses import dataclass, field, replace
+from typing import cast
 
 from app.adjustments import applied_summary
 from app.bureaus import BureauRepository
-from app.enums import RunMode, SnapshotStatus
+from app.enums import BureauCode, RunMode, SnapshotStatus
 from app.logs import correlation
 from app.ops.recovery import RecoverySettings, recover
 from app.pipeline import Services, get_pipeline
@@ -171,7 +172,7 @@ class Worker:
         if pipeline is None:
             raise JobFailed(f"{req.submission_type} submissions are not supported yet")
         try:
-            bureau = self.bureaus.get(req.tenant_id, req.bureau_code, req.submission_type)
+            bureau = self.bureaus.get(req.tenant_id, cast(BureauCode, req.bureau_code), req.submission_type)
         except Exception as exc:
             raise JobFailed(str(exc)) from exc
         try:

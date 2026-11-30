@@ -10,6 +10,7 @@ import secrets
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import cast
 
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -133,7 +134,7 @@ class RequestRepository:
         if draft and mode is not RunMode.VALIDATE:
             raise RequestValidationError("Only validation requests start as drafts")
 
-        units = [(st, bc) for st in types for bc in (bureaus or [None])]
+        units = [(st, bc) for st in types for bc in cast(list, bureaus or [None])]
         keys = [active_key(tenant_id, as_of_date, st, mode, bc) for st, bc in units]
         conflicts = self._active_conflicts(keys)
         if conflicts:
@@ -325,7 +326,7 @@ class RequestRepository:
                 .limit(limit)
                 .offset(offset)
             ).all()
-        return [SubmissionRequest.from_row(r) for r in rows], int(total)
+        return [SubmissionRequest.from_row(r) for r in rows], int(cast(int, total))
 
     def open_draft(self, tenant_id: str, as_of_date: date, submission_type: SubmissionType | str) -> str | None:
         """The batch id of the open DRAFT request for this NBFC, date and type, if any."""

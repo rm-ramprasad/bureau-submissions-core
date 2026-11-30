@@ -11,6 +11,7 @@ import functools
 from dataclasses import dataclass, field
 from datetime import date
 from types import SimpleNamespace
+from typing import Any, cast
 
 from bureau_core.bureau import BureauProfile
 from bureau_core.data import SnapshotData
@@ -33,9 +34,9 @@ class FileStats:
 @dataclass
 class _Record:
     account_key: str
-    party: object
-    account: object
-    holder: object
+    party: Any  # database rows (or stand-ins in tests), read by column name
+    account: Any
+    holder: Any
 
 
 class Renderer:
@@ -52,7 +53,7 @@ class Renderer:
         self.truncated: list[str] = []
 
     # ---------------------------------------------------------------- values
-    def _resolve(self, path: str, row, row_entity: str | None, rec: _Record):
+    def _resolve(self, path: str, row, row_entity: str | None, rec: _Record | None):
         """(value, entity, row object) for a source path; entity/row are used for validation drops."""
         head, _, column = path.partition(".")
         if not column:
@@ -98,7 +99,7 @@ class Renderer:
             if value is None:
                 return None
         if spec.cap is not None:
-            value = min(int(value), spec.cap)
+            value = min(int(cast(Any, value)), spec.cap)
         text = VALUE_FORMATTERS[spec.format](value, row, spec.args)
         if text is None:
             return None
@@ -106,7 +107,7 @@ class Renderer:
 
     def _field(self, spec: FieldSpec, row, entity: str, rec: _Record) -> list[tuple[str, str]]:
         if spec.tags:
-            values = [self._resolve(p, row, entity, rec)[0] for p in (spec.sources or (spec.source,))]
+            values = [self._resolve(p, row, entity, rec)[0] for p in (spec.sources or (cast(str, spec.source),))]
             args = {"max_parts": len(spec.tags), **spec.args}
             parts, overflowed = MULTI_FORMATTERS[spec.format](values, args)
             if overflowed and spec.warn:
@@ -116,22 +117,22 @@ class Renderer:
             for alt in spec.alternatives:
                 text = self._value(alt, row, entity, rec)
                 if text is not None:
-                    return [(spec.tag, text)]
+                    return [(cast(str, spec.tag), text)]
             return []
         text = self._value(spec, row, entity, rec)
-        return [] if text is None else [(spec.tag, text)]
+        return [] if text is None else [(cast(str, spec.tag), text)]
 
     # ---------------------------------------------------------------- segments and records
     def _rows(self, seg: SegmentSpec, rec: _Record) -> tuple[list, str]:
         if seg.source != "rows":
             return [getattr(rec, seg.source)], RECORD_SOURCES[seg.source]
         key = rec.account_key if seg.by == "account_key" else rec.party.party_key
-        rows = list(self.data.children[seg.rows].get(key, []))
+        rows = list(self.data.children[cast(str, seg.rows)].get(key, []))
         if seg.drops:
             rows = [r for r in rows if not self.data.drops.segment_dropped(seg.rows, r.row_id, rec.account_key)]
         if seg.order_by:
             rows.sort(key=functools.cmp_to_key(lambda a, b: _compare(a, b, seg.order_by)))
-        return rows[: seg.max] if seg.max is not None else rows, seg.rows
+        return rows[: seg.max] if seg.max is not None else rows, cast(str, seg.rows)
 
     def _segment_header(self, tag: str, seq: str) -> str:
         return tlv(tag, seq) if self.layout.encoding.segment_tag_style == "tlv" else f"{tag}{seq}"

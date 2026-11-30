@@ -20,9 +20,11 @@ value (the snapshot's frozen translations).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import dataclasses
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -45,7 +47,7 @@ class ExcelColumn:
     field: str
     format: str = "text"
     translate: str | None = None
-    match: dict = field(default_factory=dict)
+    match: dict = dataclasses.field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -59,7 +61,7 @@ class ExcelLayout:
         """child entity -> the key column linking it to the record (party_key or account_key)."""
         model = canonical_model()
         return {
-            c.source: (model.entities[c.source].party_key or model.entities[c.source].account_key)
+            c.source: cast(str, model.entities[c.source].party_key or model.entities[c.source].account_key)
             for c in self.columns
             if c.source not in DIRECT
         }

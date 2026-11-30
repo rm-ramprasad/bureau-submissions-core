@@ -20,7 +20,7 @@ shells. Design: `docs/requirements.md`. Plan and status: `docs/PLAN.md` and the 
 - **No secrets** in the repo; never read `.env*` or `local.settings.json`. The real database is reached only by the
   owner, running scripts prepared here.
 - **Never** create, change or delete cloud resources; infrastructure is written as code for review.
-- **Types:** strict mypy for new code. The ported-module baseline in `pyproject.toml` only shrinks.
+- **Types:** strict mypy for new code. No module is exempt from type errors (the ported-module baseline was cleared, #12); never add an `ignore_errors` override.
 - **Coverage gate:** `fail_under` in `pyproject.toml`, never lowered.
 
 ## Commands

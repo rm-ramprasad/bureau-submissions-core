@@ -11,6 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import cast
 
 from sqlalchemy import Engine, select
 
@@ -238,7 +239,9 @@ def _bureaus(requests: list[Request]) -> list[dict]:
     stats: dict[BureauCode, dict] = {}
     for r in requests:
         for f in r.files_done:
-            s = stats.setdefault(f.bureau_code, {"bureau": f.bureau_code, "files": 0, "records": 0, "last": None})
+            s = stats.setdefault(
+                cast(BureauCode, f.bureau_code), {"bureau": f.bureau_code, "files": 0, "records": 0, "last": None}
+            )
             s["files"] += 1
             s["records"] += f.accepted_records or 0
             s["last"] = max(filter(None, (s["last"], f.finished_at)), default=None)

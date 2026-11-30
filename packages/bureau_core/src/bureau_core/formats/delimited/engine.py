@@ -13,6 +13,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from types import SimpleNamespace
+from typing import Any, cast
 
 from bureau_core.bureau import BureauProfile
 from bureau_core.checks.phones import valid_numbers
@@ -29,10 +30,10 @@ MOBILE = "MOBILE"  # canonical phone_type: mobile numbers vs other telephones
 class _Context:
     """What the source paths of one line resolve against."""
 
-    row: object
+    row: Any  # database rows (or stand-ins in tests), read by column name
     entity: str | None
-    party: object
-    account: object
+    party: Any
+    account: Any
     account_key: str | None
 
 
@@ -52,7 +53,7 @@ class Renderer:
         self._strip = str.maketrans("", "", enc.strip_chars + enc.delimiter + "\r\n")
 
     # ---------------------------------------------------------------- values
-    def _resolve(self, path: str, ctx: _Context) -> tuple[object, str | None, object]:
+    def _resolve(self, path: str, ctx: _Context) -> tuple[Any, str | None, Any]:
         """(value, entity, row) for a source path; entity / row are used for validation drops."""
         head, _, rest = path.partition(".")
         if not rest:  # the line's own row; none (e.g. an account without its group) gives empty values
@@ -107,7 +108,7 @@ class Renderer:
         rows = self._sorted_children(ctx, entity, keep)
         return rows[0] if rows else None
 
-    def group_of(self, account) -> object | None:
+    def group_of(self, account) -> Any:
         """The account's borrower group (MFI), by account.group_key."""
         key = getattr(account, "group_key", None) if account is not None else None
         rows = self.data.children.get("borrower_group", {}).get(key, []) if key else []
@@ -116,7 +117,7 @@ class Renderer:
     def _identifier(self, ctx: _Context, id_type: str) -> str | None:
         for r in self._children("party_identifier", ctx.party.party_key, ctx.account_key):
             if r.id_type == id_type and r.id_number:
-                return r.id_number
+                return cast("str | None", r.id_number)
         return None
 
     def _contacts(self, ctx: _Context, kind: str) -> str | None:
@@ -172,8 +173,9 @@ class Renderer:
                 return None
         if spec.const is not None:
             return spec.const
-        value, entity, obj = self._resolve(spec.source, ctx)
-        if not self._present(spec, value, entity, obj, spec.source.rpartition(".")[2], ctx):
+        source = cast(str, spec.source)  # a field without const has a source (layout check)
+        value, entity, obj = self._resolve(source, ctx)
+        if not self._present(spec, value, entity, obj, source.rpartition(".")[2], ctx):
             if spec.default is None:
                 return None
             value = spec.default
@@ -217,11 +219,11 @@ class Renderer:
         out = []
         for child in seg.children:
             key = account_key if child.by == "account_key" else party.party_key
-            rows = list(self.data.children.get(child.rows, {}).get(key, []))
+            rows = list(self.data.children.get(cast(str, child.rows), {}).get(key, []))
             if child.drops:
                 rows = [r for r in rows if not self.data.drops.segment_dropped(child.rows, r.row_id, account_key)]
             if child.order_by:
-                rows.sort(key=functools.cmp_to_key(lambda a, b, order=child.order_by: _compare(a, b, order)))
+                rows.sort(key=functools.cmp_to_key(functools.partial(_compare, order_by=child.order_by)))
             for row in rows[: child.max] if child.max is not None else rows:
                 out.append(self.line(child, _Context(row, child.rows, party, account, account_key)))
         return out

@@ -9,9 +9,10 @@ canonical model and every value is validated and quoted, so a definition cannot 
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -72,14 +73,14 @@ class Definition:
     check: str
     outcome: str
     message: str
-    values: list[str] = field(default_factory=list)  # in_list / not_in_list
+    values: list[str] = dataclasses.field(default_factory=list)  # in_list / not_in_list
     min: str | None = None  # range / length
     max: str | None = None
     pattern: str | None = None
     operator: str | None = None  # compare
     other_field: str | None = None
     when_field: str | None = None  # optional condition
-    when_values: list[str] = field(default_factory=list)
+    when_values: list[str] = dataclasses.field(default_factory=list)
 
     def rule_id(self, tenant_id: str) -> str:
         return f"CUSTOM.{tenant_id.upper()}.{self.name}"
@@ -300,4 +301,4 @@ def preview(engine: Engine, rule: Rule, snapshot_id: int, parameters: dict | Non
     with engine.connect() as conn:
         sql = f"SELECT q.account_key, q.party_key, q.value FROM (\n{rule.sql}\n) q"  # noqa: S608 (a checked rule)
         rows = conn.execute(text(sql), params).all()
-    return len(rows), rows[:5]
+    return len(rows), list(rows[:5])

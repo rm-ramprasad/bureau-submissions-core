@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 from decimal import Decimal
+from typing import cast
 
 from sqlalchemy import Engine, func, select, text
 
@@ -86,4 +87,4 @@ def applied_summary(engine: Engine, snapshot_id: int) -> ApplyResult:
             )
         ).scalar()
         not_found = conn.execute(text(_V_NOT_FOUND), {"snapshot_id": snapshot_id}).scalar()
-    return ApplyResult(int(excluded), int(overridden), int(not_found))
+    return ApplyResult(int(cast(int, excluded)), int(cast(int, overridden)), int(cast(int, not_found)))  # COUNTs

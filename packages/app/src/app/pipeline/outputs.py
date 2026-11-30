@@ -168,7 +168,7 @@ def _file_summary(content: bytes, name: str, bureau: BureauProfile, snapshot: Sn
     """Read from the file itself: one line per segment, the tag is the first field."""
     lines = [ln for ln in content.decode("ascii", errors="replace").splitlines() if ln]
     tags = Counter(ln.split(delimiter, 1)[0] for ln in lines)
-    rows = [
+    rows: list[list] = [
         ["Item", "Value"],
         ["File", name],
         ["Bureau", str(bureau.bureau_code)],

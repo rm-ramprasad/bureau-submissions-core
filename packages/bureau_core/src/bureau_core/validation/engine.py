@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from typing import cast
 
 from sqlalchemy import Connection, delete, func, insert, select, text
 
@@ -57,7 +58,7 @@ def _params(snapshot_id: int, as_of_date: date, parameters: dict, submission_typ
 def _run_sql_rule(conn: Connection, rule: Rule, params: dict) -> None:
     try:
         conn.execute(
-            text(_INSERT_SQL_FINDINGS.format(sql=rule.sql.strip().rstrip(";"))),
+            text(_INSERT_SQL_FINDINGS.format(sql=cast(str, rule.sql).strip().rstrip(";"))),
             {
                 **params,
                 "rule_id": rule.rule_id,
@@ -87,7 +88,7 @@ def _run_python_rule(conn: Connection, rule: Rule, ctx: RuleContext) -> None:
             value=None if f.value is None else str(f.value)[:500],
             message=(f"{rule.message}: {f.detail}" if f.detail else rule.message)[:500],
         )
-        for f in PYTHON_RULES[rule.python](ctx)
+        for f in PYTHON_RULES[cast(str, rule.python)](ctx)
     ]
     if rows:
         conn.execute(insert(validation_finding), rows)

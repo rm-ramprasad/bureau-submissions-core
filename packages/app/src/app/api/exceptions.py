@@ -78,7 +78,7 @@ def request_exceptions(batch_id: str):
     effects: dict[int, list[Any]] = {}
     if row.snapshot_id:
         frozen = s.adjustments.frozen(row.snapshot_id)
-        for e in s.adjustments.applied(row.snapshot_id):  # type: ignore[attr-defined]
+        for e in s.adjustments.applied(row.snapshot_id):
             effects.setdefault(e.adjustment_id, []).append(e)
     is_draft = row.status is RequestStatus.DRAFT
     items = []

@@ -7,6 +7,7 @@ is a soft delete; history stays. More exceptions after validation means a new re
 
 from __future__ import annotations
 
+import builtins
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -176,7 +177,7 @@ class AdjustmentRepository:
             ).scalar()
             if replaced is not None:
                 conn.execute(update(t).where(t.c.adjustment_id == replaced).values(removed_by=user, removed_at=now))
-            new_id = conn.execute(
+            new_id = conn.execute(  # type: ignore[index]
                 t.insert().values(
                     **scope.values(),
                     kind=str(AdjustmentKind.OVERRIDE),
@@ -218,7 +219,7 @@ class AdjustmentRepository:
         with self.engine.connect() as conn:
             return [Adjustment.from_row(r) for r in conn.execute(q)]
 
-    def applied(self, snapshot_id: int) -> list[AppliedAdjustment]:
+    def applied(self, snapshot_id: int) -> builtins.list[AppliedAdjustment]:  # list: a method name here
         """Effects of the snapshot's frozen adjustments (old -> new values, excluded loans and borrowers)."""
         with self.engine.connect() as conn:
             rows = conn.execute(
