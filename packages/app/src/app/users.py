@@ -11,6 +11,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import cast
 
 from sqlalchemy import Boolean, Column, DateTime, Engine, Index, String, Table, select, update
 from sqlalchemy.exc import IntegrityError
@@ -95,7 +96,7 @@ class UserRepository:
                     created_at=self.clock(),
                 )
             )
-        return self.find(username)
+        return cast(User, self.find(username))  # just inserted
 
     def find(self, username: str) -> User | None:
         with self.engine.connect() as conn:

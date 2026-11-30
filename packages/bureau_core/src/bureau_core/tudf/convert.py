@@ -25,7 +25,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import SimpleNamespace
-from typing import BinaryIO
+from typing import Any, BinaryIO, cast
 
 from bureau_core.bureau import BureauProfile
 from bureau_core.canonical import canonical_model
@@ -70,7 +70,8 @@ def _tudf_layout(submission_type: str):
 def _translations(submission_type: str) -> tuple[dict, dict]:
     """(forward: code list -> standard value -> bureau code, reverse: code list -> bureau code -> standard value).
     Shared codes reverse to the first (general) value; it translates back to the same code."""
-    forward, reverse = {}, {}
+    forward: dict[str, dict[str, str]] = {}
+    reverse: dict[str, dict[str, str]] = {}
     for name, values in type_definition(submission_type).translations.items():
         for value, t in values.items():
             if t.active:
@@ -176,8 +177,13 @@ def convert(
         if c.source not in DIRECT:
             groups[(c.source, tuple(sorted(c.match.items())))].append(c)
 
-    parties, accounts, holders, accepted = {}, {}, {}, []
-    children = {seg.rows: defaultdict(list) for seg in tudf_layout.segments if seg.rows}
+    parties: dict[str, Any] = {}
+    accounts: dict[str, Any] = {}
+    holders: dict[tuple[str, str], Any] = {}
+    accepted: list[tuple[str, str]] = []
+    children: dict[str, defaultdict[str, list]] = {
+        seg.rows: defaultdict(list) for seg in tudf_layout.segments if seg.rows
+    }
     for c in layout.child_entities:
         children.setdefault(c, defaultdict(list))
     members, row_id = set(), 0
@@ -194,7 +200,7 @@ def convert(
             continue
         parsed = {c.header: _parse(c, text[c.header], reverse, where, warn) for c in layout.columns}
         party_key = f"{account}-{n}"
-        values = defaultdict(dict)
+        values: defaultdict[str, dict[str, Any]] = defaultdict(dict)
         for c in layout.columns:
             if c.source in DIRECT:
                 values[c.source][c.field] = text[c.header] if c.source == "bureau" else parsed[c.header]
@@ -235,7 +241,7 @@ def convert(
         bureau_code,
         submission_type,
         str(bureau_code),
-        member_id,
+        cast(str, member_id),
         member_short_name,
         header_tag if header_tag is not None else HEADER_TAGS[bureau_code],
         FILE_NAME,
@@ -248,7 +254,7 @@ def convert(
         content,
         profile.file_name(datetime.now(), as_of_date, cycle),
         stats,
-        member_id,
+        cast(str, member_id),
         as_of_date,
         len(accepted),
         warnings,

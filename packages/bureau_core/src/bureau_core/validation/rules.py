@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
+from typing import Any, cast
 
 import yaml
 
@@ -106,7 +107,7 @@ class Pack:
         return ReportHints(
             categories=self.categories,
             custom_category=self.custom_category,
-            rule_category={r.rule_id: r.category for r in self.rules},
+            rule_category={r.rule_id: cast(str, r.category) for r in self.rules},
             expected=frozenset(r.rule_id for r in self.rules if r.expected),
         )
 
@@ -139,7 +140,9 @@ def _generated_rules(pack: str, prefix: str, cfg: dict, segments: dict, tdef: Ty
     for entity, edef in model.entities.items():
         acct, party = edef.key_exprs()
         for col in edef.columns:
-            base = dict(source=pack, entity=entity, segment=segments.get(entity), field=col.name, generated=True)
+            base: dict[str, Any] = dict(
+                source=pack, entity=entity, segment=segments.get(entity), field=col.name, generated=True
+            )
             if tdef.is_required(entity, col.name):
                 blank = (
                     f"(x.{col.name} IS NULL OR TRIM(x.{col.name}) = '')"

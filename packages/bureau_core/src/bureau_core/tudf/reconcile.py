@@ -21,6 +21,7 @@ import re
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, field
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
+from typing import Any, cast
 
 from bureau_core.formats.excel import excel_layout
 from bureau_core.formats.excel.layout import DIRECT
@@ -150,7 +151,9 @@ def _qualified(seg: SegmentSpec, source: str) -> str:
 def column_map(submission_type: str) -> list[Place]:
     layout, tudf = excel_layout(submission_type), _tudf_layout(submission_type)
     forward, _ = _translations(submission_type)
-    places, problems, seen = [], [], {}
+    places: list[Place] = []
+    problems: list[str] = []
+    seen: dict = {}
     slot_families = defaultdict(set)  # (entity, match key) -> match values used by the form
     for c in layout.columns:
         for k, v in c.match.items():
@@ -180,7 +183,7 @@ def column_map(submission_type: str) -> list[Place]:
             continue
         seg, spec, tags = found
         select_tag = select_value = rank = None
-        group = ()
+        group: tuple = ()
         for k, v in c.match.items():
             key_spec = next((f for f in seg.fields if f.source == k), None)
             if key_spec is not None and key_spec.translate:
@@ -209,7 +212,7 @@ def _num(text: str) -> Decimal | None:
 
 
 def _signed(text: str) -> Decimal | None:
-    return -_num(text[:-1]) if text.endswith("-") and _num(text[:-1]) is not None else _num(text)
+    return -cast(Decimal, _num(text[:-1])) if text.endswith("-") and _num(text[:-1]) is not None else _num(text)
 
 
 def compare(place: Place, form: str | None, tudf: str | None, as_of: str) -> tuple[str, str | None]:
@@ -330,12 +333,14 @@ def reconcile(excel: bytes, tudf: bytes, submission_type: str = "CONSUMER") -> R
 
     account_header = next(p.header for p in places if p.segment == "TL" and p.tags == ("03",))
     name_header = next(p.header for p in places if p.segment == "PN" and "01" in p.tags)
-    pending = defaultdict(deque)
+    pending: defaultdict[Any, deque] = defaultdict(deque)
     for rec in records:
         pending[key_of_record(rec)].append(rec)
 
     results = {p.header: ColumnResult(p) for p in places}
-    mismatches, samples, seg_counts = [], [], Counter(s.tag for r in records for s in r)
+    mismatches: list[tuple] = []
+    samples: list[list[tuple]] = []
+    seg_counts = Counter(s.tag for r in records for s in r)
     as_of = header_value(tudf_layout, head, "run.as_of_date")
     unpaired = 0
     families = defaultdict(list)
@@ -361,7 +366,9 @@ def reconcile(excel: bytes, tudf: bytes, submission_type: str = "CONSUMER") -> R
         segs = _segments(pending[key].popleft())
         filled_rank = {}
         for group in families.values():  # a slot (e-mail 2, address 1 ...) is filled if any of its
-            filled = sorted({p.rank for p in group if cells[p.header] is not None})  # columns has a value; the
+            filled = sorted(
+                {cast(int, p.rank) for p in group if cells[p.header] is not None}
+            )  # columns has a value; the
             for p in group:  # n-th filled slot is the
                 if p.rank in filled:  # n-th segment instance
                     filled_rank[p.header] = filled.index(p.rank) + 1

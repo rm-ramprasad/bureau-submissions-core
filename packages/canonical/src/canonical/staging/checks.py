@@ -45,6 +45,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from functools import cache
+from typing import cast
 
 import yaml
 from sqlalchemy import Engine, insert, select, text, update
@@ -135,7 +136,8 @@ def parse(raw: dict, submission_type: str, columns: set[str] | dict[str, set[str
     else:
         raise CheckDefinitionError(f"{where}: needs 'sheet' and a non-empty 'checks' list (or 'sheets')")
     cols_of = (lambda name: columns) if isinstance(columns, set) else columns.get
-    seen, sheets = set(), []
+    seen: set[str] = set()
+    sheets = []
     for block in blocks:
         if not isinstance(block, dict) or set(block) - {"sheet", "checks"} or not block.get("checks"):
             raise CheckDefinitionError(f"{where}: each sheet needs 'sheet' and a non-empty 'checks' list")
@@ -144,7 +146,8 @@ def parse(raw: dict, submission_type: str, columns: set[str] | dict[str, set[str
             raise CheckDefinitionError(f"{where}: sheet {sheet!r} is not in inputs.yaml")
         sheets.append(
             SheetChecks(
-                sheet, tuple(_parse_checks(block["checks"], f"{where} [{sheet}]", cols_of(sheet), cols_of, seen))
+                sheet,
+                tuple(_parse_checks(block["checks"], f"{where} [{sheet}]", cast(set, cols_of(sheet)), cols_of, seen)),
             )
         )
     return CheckSet(submission_type, tuple(sheets))
@@ -315,7 +318,7 @@ class _Run:
             from canonical.labels import label_values, normalise
 
             labels = label_values(self.app, self.type, "state_code")
-            to_canonical = _LabelLookup(labels, normalise)
+            to_canonical: dict[str, str] = _LabelLookup(labels, normalise)
         else:
             to_canonical = {
                 t.output_code: value for value, t in type_definition(self.type).translations["state_code"].items()

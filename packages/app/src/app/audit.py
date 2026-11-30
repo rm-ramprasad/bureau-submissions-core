@@ -76,7 +76,7 @@ def recent(
         if value:
             q = q.where(col == value)
     with engine.connect() as conn:
-        return conn.execute(q).all()
+        return list(conn.execute(q).all())
 
 
 def choices(engine: Engine, tenant_id: str | None = None) -> tuple[list[str], list[str]]:

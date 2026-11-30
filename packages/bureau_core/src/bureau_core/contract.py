@@ -18,11 +18,13 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 from bureau_core.canonical import CanonicalModel, ColumnDef, canonical_model
 from bureau_core.data import Drops, SnapshotData
@@ -242,7 +244,7 @@ def check_batch(batch: CanonicalBatch, model: CanonicalModel | None = None) -> l
                     out.append(Problem(name, rid, k, "TYPE", f"{v!r} is not a {col.type}"))
                 elif col.type in ("string", "code") and col.length and len(v) > col.length:
                     out.append(Problem(name, rid, k, "LENGTH", f"{len(v)} characters, at most {col.length}"))
-                elif col.type == "code" and v not in codes[col.code_list]:
+                elif col.type == "code" and v not in codes[cast(str, col.code_list)]:
                     out.append(Problem(name, rid, k, "CODE", f"{v!r} is not in code list {col.code_list}"))
     return out
 
@@ -290,13 +292,17 @@ def json_schema(model: CanonicalModel | None = None) -> dict:
     model = model or canonical_model()
 
     def column(c: ColumnDef) -> dict:
-        s = {
+        schemas: dict[str, Callable[[], dict]] = {
             "string": lambda: {"type": "string", "maxLength": c.length},
-            "code": lambda: {"type": "string", "enum": sorted(x.code for x in model.code_lists[c.code_list].codes)},
+            "code": lambda: {
+                "type": "string",
+                "enum": sorted(x.code for x in model.code_lists[cast(str, c.code_list)].codes),
+            },
             "date": lambda: {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
             "decimal": lambda: {"type": "string", "pattern": r"^-?\d+(\.\d+)?$"},
             "integer": lambda: {"type": "integer"},
-        }[c.type]()
+        }
+        s = schemas[c.type]()
         if c.description:
             s["description"] = c.description
         return {"anyOf": [s, {"type": "null"}]}

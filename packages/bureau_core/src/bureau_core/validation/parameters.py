@@ -49,12 +49,12 @@ class Parameter:
             return value
         if self.type == "int":
             try:
-                value = int(text)
+                number = int(text)
             except ValueError:
                 raise ParameterError(f"{self.label}: enter a whole number") from None
-            if (self.min is not None and value < self.min) or (self.max is not None and value > self.max):
+            if (self.min is not None and number < self.min) or (self.max is not None and number > self.max):
                 raise ParameterError(f"{self.label}: must be between {self.min} and {self.max}")
-            return value
+            return number
         if self.type == "regex":
             if len(text) > MAX_REGEX_LENGTH:
                 raise ParameterError(f"{self.label}: at most {MAX_REGEX_LENGTH} characters")

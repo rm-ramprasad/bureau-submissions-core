@@ -7,6 +7,7 @@ import io
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import cast
 
 from sqlalchemy import Engine, and_, func, select, union
 
@@ -33,7 +34,7 @@ def _hints(engine: Engine, snapshot_id: int) -> ReportHints:
     from bureau_core.validation.rules import report_hints
     from canonical.snapshot import SnapshotRepository
 
-    return report_hints(SnapshotRepository(engine).get(snapshot_id).submission_type)
+    return cast(ReportHints, report_hints(SnapshotRepository(engine).get(snapshot_id).submission_type))
 
 
 @dataclass(frozen=True)
@@ -108,7 +109,7 @@ def report(engine: Engine, snapshot_id: int, hints: ReportHints | None = None) -
     o = record_outcome.c
     fr = _finding_records(snapshot_id)
     with engine.connect() as conn:
-        totals = dict(
+        totals: dict[str, int] = dict(
             conn.execute(select(o.outcome, func.count()).where(o.snapshot_id == snapshot_id).group_by(o.outcome)).all()
         )
         reasons = conn.execute(
@@ -147,7 +148,7 @@ def report(engine: Engine, snapshot_id: int, hints: ReportHints | None = None) -
         if x.outcome in _GAP_OUTCOMES and x.rec == str(RecordOutcome.ACCEPTED) and x.rule_id not in expected:
             gaps.add(key)
             gaps_by_cat[category(x.rule_id)].add(key)
-    not_reported = defaultdict(int)
+    not_reported: defaultdict[str, int] = defaultdict(int)
     for rule_id, n in reasons:
         not_reported[category(rule_id or "")] += n
 
@@ -184,7 +185,7 @@ def report(engine: Engine, snapshot_id: int, hints: ReportHints | None = None) -
         kpis=dict(records=accepted + rejected, reported=accepted, not_reported=rejected, with_gaps=len(gaps)),
         not_reported_by_category=[
             dict(key=c["key"], label=c["label"], records=c["not_reported"])
-            for c in sorted(categories, key=lambda c: -c["not_reported"])
+            for c in sorted(categories, key=lambda c: -cast(int, c["not_reported"]))
             if c["not_reported"]
         ],
         categories=categories,
@@ -217,7 +218,7 @@ def findings(
             .limit(limit)
             .offset(offset)
         ).all()
-    return rows, total
+    return list(rows), cast(int, total)
 
 
 def findings_csv(engine: Engine, snapshot_id: int, flt: FindingFilter) -> Iterator[str]:

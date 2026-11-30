@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date
+from typing import cast
 
 from sqlalchemy import Connection, select
 
@@ -41,7 +42,7 @@ class RuleContext:
         if entity not in self._cache:
             t = ENTITY_TABLES[entity]
             self._cache[entity] = self.conn.execute(select(t).where(t.c.snapshot_id == self.snapshot_id)).all()
-        return self._cache[entity]
+        return cast(list, self._cache[entity])
 
 
 RuleFunc = Callable[[RuleContext], Iterator[PyFinding]]
@@ -222,7 +223,7 @@ def _related_pin(entity: str, check: str):
             if not r.pin_code:
                 continue
             problem = (
-                pin_state_problem(r.pin_code, r.state_code, ranges)
+                pin_state_problem(r.pin_code, r.state_code, cast(dict, ranges))  # set when check == "state"
                 if check == "state"
                 else pin_format_problem(r.pin_code, r.state_code)
             )

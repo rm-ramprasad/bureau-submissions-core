@@ -18,7 +18,7 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import BinaryIO
+from typing import Any, BinaryIO, cast
 
 from sqlalchemy import Engine, delete, insert, select, update
 
@@ -138,8 +138,9 @@ class _Loader:
         header = next(rows_iter, ())
         cols = self.header_map(s, header)
         width = max(cols.values()) + 1
-        limits = {name: self.tables[s.sheet].c[name].type.length for name in cols}
-        out, seen = [], {}  # values (trimmed) -> the first Excel row with them
+        limits = {name: cast(Any, self.tables[s.sheet].c[name].type).length for name in cols}
+        out: list = []
+        seen: dict = {}  # values (trimmed) -> the first Excel row with them
         for n, raw in enumerate(ws.iter_rows(min_row=2, max_col=width, values_only=True), start=2):
             row = {}
             for name, i in cols.items():
@@ -242,7 +243,7 @@ def load_workbook(
             conn.execute(update(input_load).where(input_load.c.load_id == load_id).values(status="FAILED"))
     else:
         with engine.begin() as conn:
-            load_id = conn.execute(
+            load_id = conn.execute(  # type: ignore[index]
                 insert(input_load).values(
                     tenant_id=tenant_id,
                     submission_type=spec.submission_type,

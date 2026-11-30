@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import cast
 
 from sqlalchemy import Engine, select, update
 from sqlalchemy.exc import IntegrityError
@@ -84,7 +85,7 @@ class SnapshotRepository:
         )
         try:
             with self.engine.begin() as conn:
-                return conn.execute(t.insert().values(**values)).inserted_primary_key[0]
+                return cast(int, conn.execute(t.insert().values(**values)).inserted_primary_key[0])  # type: ignore[index]
         except IntegrityError:
             existing = self.find_for_batch(batch_id, tenant_id, submission_type) if batch_id else None
             if existing is None:

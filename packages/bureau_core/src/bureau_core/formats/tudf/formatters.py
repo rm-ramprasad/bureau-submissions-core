@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from bureau_core.checks.identifiers import normalise
 from bureau_core.checks.phones import valid_numbers
@@ -51,7 +51,7 @@ def _pin_code(value, row, args) -> str:
 
 def _lookup(value, row, args) -> str | None:
     """Value from the layout's `map`; None (field left out) when the value is not in it."""
-    return args["map"].get(str(value))
+    return cast("str | None", args["map"].get(str(value)))
 
 
 VALUE_FORMATTERS: dict[str, ValueFormatter] = {

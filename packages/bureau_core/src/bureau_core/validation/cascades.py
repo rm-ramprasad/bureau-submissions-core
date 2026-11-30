@@ -96,7 +96,7 @@ def account_holder_minimums(
             segment_rejects[(x.entity, x.row_id)].append(x.account_key)
     single_word = {x.party_key for x in findings if x.rule_id == single_word_finding}
 
-    holders = {}
+    holders: dict[tuple[str, str], int] = {}
     for r in _rows(conn, snapshot_id, "account_holder", "row_id", "account_key", "party_key"):
         holders.setdefault((r.account_key, r.party_key), r.row_id)
 
@@ -183,7 +183,9 @@ def facility_borrower_minimums(
     account_type = {
         r.account_key: r.account_type for r in _rows(conn, snapshot_id, "account", "account_key", "account_type")
     }
-    children = {e: defaultdict(list) for e in ("party_identifier", "party_address", "relationship")}
+    children: dict[str, defaultdict[str, list[int]]] = {
+        e: defaultdict(list) for e in ("party_identifier", "party_address", "relationship")
+    }
     for entity, rows in children.items():
         for r in _rows(conn, snapshot_id, entity, "row_id", "party_key"):
             rows[r.party_key].append(r.row_id)
@@ -201,7 +203,7 @@ def facility_borrower_minimums(
     def valid(entity, party_key):
         return any((entity, row_id) not in segment_rejects for row_id in children[entity][party_key])
 
-    holders = {}
+    holders: dict[tuple[str, str], int] = {}
     for r in _rows(conn, snapshot_id, "account_holder", "row_id", "account_key", "party_key"):
         holders.setdefault((r.account_key, r.party_key), r.row_id)
     outcomes, cascade_findings, accepted = [], [], 0
