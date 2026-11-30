@@ -12,7 +12,7 @@ from bureau_core.types import TypeDefinitionError, check_files
 
 ROOT = Path(__file__).resolve().parents[3]
 SPEC = (ROOT / "docs" / "specs" / "UCRF_MFI_v3.3.1.md").read_text(encoding="utf-8")
-MFI = Path(__file__).resolve().parents[1] / "src" / "bureau_core" / "types" / "mfi"
+MFI = Path(__file__).resolve().parents[3] / "types" / "aws" / "mfi"  # not in the Azure product (owner 2026-11-29)
 
 
 @pytest.fixture(scope="module")

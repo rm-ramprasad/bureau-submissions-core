@@ -29,7 +29,12 @@ from canonical.testing_db import prepare_mssql, schema_drift
 
 pytestmark = pytest.mark.db
 
-TABLES_NOT_IN_MIGRATIONS: set[str] = set()  # app tables a migration has not created yet
+TABLES_NOT_IN_MIGRATIONS: set[str] = {
+    # MFI's upload tables: the tests load MFI from types/aws (conftest.py), but it is not in the Azure product and
+    # migration 027 drops them (owner 2026-11-29)
+    "stg_mfi_loan",
+    "stg_mfi_group",
+}  # app tables a migration has not created (yet)
 
 
 def _engine(var: str) -> Engine:

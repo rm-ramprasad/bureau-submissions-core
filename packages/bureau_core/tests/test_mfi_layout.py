@@ -14,7 +14,7 @@ from bureau_core.formats.delimited.engine import render_files
 from bureau_core.formats.delimited.layout import load_line_layout
 from bureau_core.types import check_files
 
-MFI = Path(__file__).resolve().parents[1] / "src" / "bureau_core" / "types" / "mfi"
+MFI = Path(__file__).resolve().parents[3] / "types" / "aws" / "mfi"  # not in the Azure product (owner 2026-11-29)
 AS_OF, CREATED = date(2027, 7, 31), date(2027, 8, 2)
 BUREAU = BureauProfile("t", "CIBIL", "MFI", "CIBIL", "NB12345678", "OPEN TERRACE MFI", "", "x.txt")
 

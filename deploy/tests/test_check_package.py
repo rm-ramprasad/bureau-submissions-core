@@ -57,6 +57,8 @@ def test_a_good_azure_package_passes(tmp_path: Path) -> None:
         (S + "app/.env.sql", "secret: "),
         ("local.settings.json", "secret: "),
         (S + "canonical/migrations/postgres/views/consumer.sql", "dropped database dialect"),
+        (S + "bureau_core/types/mfi/layout.yaml", "submission type not in the azure product"),
+        (S + "canonical/types/mfi/inputs.yaml", "submission type not in the azure product"),
     ],
 )
 def test_foreign_parts_fail(tmp_path: Path, extra: str, message: str) -> None:

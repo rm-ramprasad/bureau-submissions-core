@@ -2,6 +2,12 @@
 
 Date: 2026-11-10 · Status: proposed · Decisions by the owner on 2026-11-10 marked **(owner)**
 
+> **2026-11-29 (owner): MFI is not in the Azure product** (not applicable to the Azure client; AWS later). The type
+> folder moved to `types/aws/mfi/` (the `bureau_core` and `canonical` files together), outside the packages, so the
+> Azure build never ships it (`deploy/check_package.py` refuses it). Migration 027 drops the MFI views and upload
+> tables on Azure. The shared engine features it uses stay in the product and stay tested: the tests load the folder
+> through `SUBMISSIONS_TYPE_PATH` (root `conftest.py`). Paths below that say `types/mfi` now mean `types/aws/mfi`.
+
 Spec: [docs/specs/UCRF_MFI_v3.3.1.md](../specs/UCRF_MFI_v3.3.1.md) (UCRF for MFIs including SHG, v3.3.1, April 2026,
 effective 01-07-2026). Section numbers below (§) refer to it. Requirements 10.3 asked for this spec before MFI work starts.
 
