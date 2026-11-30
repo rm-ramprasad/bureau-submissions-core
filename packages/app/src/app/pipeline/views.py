@@ -27,6 +27,10 @@ FileWriter = Callable[
 ]
 
 
+class EmptySnapshotError(RuntimeError):
+    """A validation with nothing to report: it fails instead of producing empty bureau files (owner 2026-11-30)."""
+
+
 class ViewsPipeline:
     def __init__(self, write_file: FileWriter) -> None:
         self.write_file = write_file
@@ -46,7 +50,7 @@ class ViewsPipeline:
         if load_id is None:
             load_id = loaded_workbook(services.app_engine, request.batch_id, request.submission_type)
         # the LMS's figures for the date, from its procedure (owner 2026-11-16): read by the source views
-        fetch_cr(
+        fetched = fetch_cr(
             services.source_engine, services.app_engine, str(request.submission_type), request.as_of_date, by=owner
         )
         compiled = self._compiled(services, tenant, request, load_id)
@@ -63,6 +67,17 @@ class ViewsPipeline:
             load_id=load_id,
             adjustments=adjustments or SqlAdjustments(services.app_engine),
         )
+        if not extract.row_counts.get("account"):  # owner 2026-11-30: never an empty run that "succeeds"
+            day = f"{request.as_of_date:%d-%m-%Y}"
+            message = (
+                f"No loans for {day}: the LMS procedure returned 0 rows for this date. "
+                "Try again once the LMS has the day's figures."
+                if fetched is not None and fetched.rows == 0
+                else f"No loans for {day}: the snapshot has 0 records (no account has both customer data and "
+                "LMS figures for this date)."
+            )
+            services.snapshots.mark_failed(extract.snapshot_id, message)
+            raise EmptySnapshotError(message)
         rules = load_rule_set(services.app_engine, tenant.tenant_id, request.submission_type)
         result = validate_snapshot(services.app_engine, services.snapshots, extract.snapshot_id, rules)
         return extract.snapshot_id, result
