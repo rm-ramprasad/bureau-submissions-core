@@ -41,6 +41,7 @@ MIGRATIONS = [
     "024_lms_cr_procedures",
     "025_out_file_versions",
     "026_input_check_policy",
+    "027_drop_mfi",
 ]
 
 
@@ -97,7 +98,6 @@ def test_view_files_run_functions_first() -> None:
         "commercial.sql",
         "consumer.sql",
         "labels.sql",
-        "mfi.sql",
         "position.sql",
     ]
 

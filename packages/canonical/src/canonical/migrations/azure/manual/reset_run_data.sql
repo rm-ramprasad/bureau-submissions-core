@@ -35,7 +35,7 @@ INSERT INTO @tables (name) VALUES
     -- staging, then the upload headers
     ('stg_consumer'), ('stg_commercial_bs'), ('stg_commercial_as'), ('stg_commercial_rs'), ('stg_commercial_gs'),
     ('stg_commercial_ss'), ('stg_commercial_sanction'), ('stg_commercial_nesl_security'), ('stg_commercial_cd'),
-    ('stg_lms_position'), ('stg_mfi_loan'), ('stg_mfi_group'),
+    ('stg_lms_position'),
     ('input_issue'), ('input_load');
 
 DECLARE @counts TABLE (name SYSNAME, rows_before BIGINT, rows_after BIGINT);

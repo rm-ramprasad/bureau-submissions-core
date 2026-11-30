@@ -17,7 +17,7 @@ from bureau_core.validation.parameters import parse_parameters
 from bureau_core.validation.rules import load_pack_file
 from bureau_core.validation.validate import SNAPSHOT_ID, load_database, packaged_reference, read_result
 
-MFI = Path(__file__).resolve().parents[1] / "src" / "bureau_core" / "types" / "mfi"
+MFI = Path(__file__).resolve().parents[3] / "types" / "aws" / "mfi"  # not in the Azure product (owner 2026-11-29)
 AS_OF = date(2027, 7, 31)
 
 
