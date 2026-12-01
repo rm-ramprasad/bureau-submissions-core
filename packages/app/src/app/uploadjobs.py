@@ -170,3 +170,44 @@ def process_upload(engine: Engine, store: FileStore, load_id: int) -> Processed:
         applied=applied, error=error,
     )  # fmt: skip
     return Processed(load_id, ran=True, message=message, ok=ok)
+
+
+# ---------------------------------------------------------------- preview (owner 2026-12-01: see the changes before saving)
+PREVIEW_ROWS = 2000  # changes listed on the page; the counts are always complete
+
+
+def _plain(v: Any) -> Any:
+    """A value as the page shows it: dates as YYYY-MM-DD, amounts as text, lists of rows as they are."""
+    if isinstance(v, list):
+        return [{k: _plain(x) for k, x in r.items()} for r in v]
+    if isinstance(v, (date, datetime)):
+        return v.isoformat()
+    if v is None or isinstance(v, (str, int, bool)):
+        return v
+    return str(v)
+
+
+def preview_upload(engine: Engine, row: Any) -> dict[str, Any]:
+    """What saving one loaded upload (its staging rows) in the customer tables would change, compared with them now.
+    Nothing is saved. Raises UploadConflict when the upload cannot be saved at all (the reason in plain words)."""
+    from sources.master_load import preview_load
+
+    res = preview_load(engine, engine, row.tenant_id, row.submission_type, None, row.load_id)
+    changes = [{"kind": c.kind, "entity": c.entity, "key": c.key, "field": c.field, "old": _plain(c.old),
+                "new": _plain(c.new)} for c in res.preview[:PREVIEW_ROWS]]  # fmt: skip
+    return {
+        "counts": {
+            "sanctions_added": res.sanctions_added,
+            "sanctions_updated": res.sanctions_updated,
+            "sanctions_unchanged": res.sanctions_unchanged,
+            "accounts_added": res.accounts_added,
+            "accounts_updated": res.accounts_updated,
+            "accounts_unchanged": res.accounts_unchanged,
+            "values_changed": res.changes,
+            "values_cleared": res.cleared,
+        },
+        "changes": changes,
+        "changes_total": len(res.preview),
+        "warnings": res.warnings,
+        "items": res.items,
+    }

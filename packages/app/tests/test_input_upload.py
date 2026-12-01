@@ -10,6 +10,7 @@ from app_helpers import install_golden_views
 from sqlalchemy import select
 from test_api import new_request
 
+import canonical.master.tables  # noqa: F401  (the customer tables exist in every test database, whatever runs first)
 from app.audit import audit_event
 from app.ports.files import LocalFileStore
 from canonical.staging.tables import STAGING_TABLES, input_load
@@ -370,3 +371,48 @@ def test_a_failed_save_is_an_item_on_the_details_page(api, engine, monkeypatch):
 def test_upload_page_input_is_checked(api, kwargs, message):
     status, data = upload_page(api, GOOD, **kwargs)
     assert status in (400, 404) and message in data["error"]
+
+
+# ---------------------------------------------------------------- preview (owner 2026-12-01: see before saving)
+def test_the_preview_compares_a_loaded_upload_with_the_customer_tables_and_saves_nothing(api, engine):
+    from app.configstore import settings as S
+    from canonical.master.tables import dm_sanction
+
+    _, data = upload_page(api, GOOD)  # on the source views: loaded, not saved
+    load_id = data["upload"]["load_id"]
+    status, _ = api.get(f"/uploads/{load_id}/preview", tenant_id="nbfc_001")
+    assert status == 409  # not a type on the customer tables
+    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
+    status, body = api.get(f"/uploads/{load_id}/preview", tenant_id="nbfc_001")
+    assert status == 200, body
+    p = body["preview"]
+    assert p["counts"]["sanctions_added"] > 0 and p["counts"]["values_changed"] == 0
+    assert p["changes_total"] == len(p["changes"]) and {c["kind"] for c in p["changes"]} == {"ADDED"}
+    with engine.connect() as conn:
+        assert conn.execute(select(dm_sanction)).first() is None  # nothing saved
+
+
+def test_the_preview_after_saving_the_same_file_shows_no_changes(api, engine):
+    from app.configstore import settings as S
+
+    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
+    _, data = upload_page(api, GOOD)
+    status, body = api.get(f"/uploads/{data['upload']['load_id']}/preview", tenant_id="nbfc_001")
+    assert status == 200 and body["preview"]["changes"] == [] and body["preview"]["counts"]["values_changed"] == 0
+
+
+def test_the_preview_needs_a_loaded_upload_of_this_tenant(api, engine):
+    assert api.get("/uploads/999/preview", tenant_id="nbfc_001")[0] == 404
+    _, data = upload_page(api, b"not a workbook")
+    assert api.get(f"/uploads/{data['upload']['load_id']}/preview", tenant_id="nbfc_001")[0] == 409
+
+
+def test_preview_values_are_shown_as_plain_text():
+    from datetime import datetime as dt
+    from decimal import Decimal
+
+    from app.uploadjobs import _plain
+
+    assert _plain(date(2026, 1, 2)) == "2026-01-02" and _plain(Decimal("1.50")) == "1.50"
+    assert _plain(dt(2026, 1, 2, 3)) == "2026-01-02T03:00:00" and _plain(None) is None
+    assert _plain([{"d": date(2026, 1, 2), "n": 5}]) == [{"d": "2026-01-02", "n": 5}]

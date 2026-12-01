@@ -13,6 +13,9 @@ The input is already in canonical shape (sources.master_load builds it from the 
 - An upload that clears many previously filled values gets a warning (a truncated file?), not a block.
 
 Everything happens in one transaction: an upload is applied completely or not at all.
+
+A preview (dry_run, owner 2026-12-01: the uploader sees what will change before it is saved) runs the same code with
+every write left out: new rows get placeholder ids, and the result lists each change (preview) instead of saving it.
 """
 
 from __future__ import annotations
@@ -118,6 +121,19 @@ class ApplyResult:
     clearable: int = 0  # previously filled values the upload could have cleared
     warnings: list[str] = field(default_factory=list)
     items: list[dict[str, Any]] = field(default_factory=list)  # one per item left out / noted (input_save_item)
+    preview: list[Change] = field(default_factory=list)  # every change, in order (filled on a dry run only)
+
+
+@dataclass(frozen=True)
+class Change:
+    """One change an upload makes: a record added, a value overwritten, or a list replaced."""
+
+    kind: str  # ADDED, CHANGED, LIST
+    entity: str  # the table: dm_sanction, dm_sanction_account, dm_sanction_address, ...
+    key: str  # sanction reference key or account number
+    field: str | None = None  # CHANGED: the column
+    old: Any = None  # CHANGED: the saved value; LIST: the saved rows (dicts)
+    new: Any = None  # CHANGED: the upload's value; LIST: the upload's rows (dicts)
 
 
 # ---------------------------------------------------------------------------------------------------- normalising
@@ -222,10 +238,25 @@ def _text(v: Any) -> str | None:
 
 
 class _Applier:
-    def __init__(self, conn: Connection, tenant_id: str, load_id: int, now: datetime) -> None:
+    def __init__(self, conn: Connection, tenant_id: str, load_id: int, now: datetime, dry_run: bool = False) -> None:
         self.conn, self.tenant_id, self.load_id, self.now = conn, tenant_id, load_id, now
+        self.dry_run = dry_run
         self.result = ApplyResult()
         self.log: list[dict[str, Any]] = []
+        self._placeholder = 0
+
+    def _write(self, statement: Any, rows: Any = None) -> None:
+        """Run one write, unless this is a preview."""
+        if self.dry_run:
+            return
+        if rows is None:
+            self.conn.execute(statement)
+        else:
+            self.conn.execute(statement, rows)
+
+    def _note(self, change: Change) -> None:
+        if self.dry_run:
+            self.result.preview.append(change)
 
     def _change(self, entity: str, key: str, fld: str, old: Any, new: Any) -> None:
         self.log.append(dict(tenant_id=self.tenant_id, entity=entity, entity_key=key[:150], field=fld,
@@ -241,6 +272,7 @@ class _Applier:
             if was != v:
                 changed = True
                 self._change(entity, key, f, was, v)
+                self._note(Change("CHANGED", entity, key, f, was, v))
                 if v is None:
                     self.result.cleared += 1
         return changed
@@ -256,6 +288,11 @@ class _Applier:
         for k, new in rows.items():
             old = existing.get(k)
             if old is None:
+                self._note(Change("ADDED", table.name, k))
+                if self.dry_run:  # a placeholder id: nothing is saved, and no saved row has it
+                    self._placeholder -= 1
+                    ids[k], added = self._placeholder, added + 1
+                    continue
                 inserted = self.conn.execute(
                     insert(table).values(tenant_id=self.tenant_id, **{key_col: k}, **new, is_active=True,
                                          first_load_id=self.load_id, last_load_id=self.load_id, updated_at=self.now)
@@ -265,8 +302,8 @@ class _Applier:
                 continue
             ids[k] = old[id_col]
             if self._compare(table.name, k, old, new):
-                self.conn.execute(update(table).where(table.c[id_col] == old[id_col])
-                                  .values(**new, last_load_id=self.load_id, updated_at=self.now))  # fmt: skip
+                self._write(update(table).where(table.c[id_col] == old[id_col])
+                            .values(**new, last_load_id=self.load_id, updated_at=self.now))  # fmt: skip
                 updated += 1
         self._counts = (added, updated, len(rows) - added - updated)
         return ids
@@ -283,9 +320,12 @@ class _Applier:
             if not new:
                 self.result.cleared += 1
             self._change(table.name, label, LIST_FIELD, old, new)
-        self.conn.execute(delete(table).where(table.c.sanction_id == sanction_id))
+        if old or sanction_id > 0:  # a new sanction's lists come with it (its ADDED row)
+            self._note(Change("LIST", table.name, key, None, [dict(zip(cols, r, strict=True)) for r in old],
+                              [dict(zip(cols, r, strict=True)) for r in new]))  # fmt: skip
+        self._write(delete(table).where(table.c.sanction_id == sanction_id))
         if new:
-            self.conn.execute(insert(table), [{"sanction_id": sanction_id, "sanction_ref_key": key,
+            self._write(insert(table), [{"sanction_id": sanction_id, "sanction_ref_key": key,
                                                **dict(zip(cols, item, strict=True)),
                                                "load_id": self.load_id} for item in new])  # fmt: skip
 
@@ -334,7 +374,7 @@ class _Applier:
         res.accounts_added, res.accounts_updated, res.accounts_unchanged = self._counts
 
         if self.log:
-            self.conn.execute(insert(dm_change_log), self.log)
+            self._write(insert(dm_change_log), self.log)
         res.changes = len(self.log)
         if res.cleared >= CLEAR_WARN_MIN and res.cleared >= CLEAR_WARN_SHARE * res.clearable:
             res.warnings.append(f"This upload clears {res.cleared} of {res.clearable} previously filled values. "
@@ -355,3 +395,18 @@ def apply_upload(
     """Apply one upload (load_id, the L1 input_load row) to the tenant's customer tables, in one transaction."""
     with engine.begin() as conn:
         return _Applier(conn, tenant_id, load_id, now or utcnow()).run(sanctions, accounts)
+
+
+def preview_upload(
+    engine: Engine,
+    tenant_id: str,
+    load_id: int,
+    sanctions: Sequence[SanctionIn] = (),
+    accounts: Sequence[AccountIn] = (),
+    *,
+    now: datetime | None = None,
+) -> ApplyResult:
+    """What apply_upload would do, without saving anything: the same counts, warnings and items, plus result.preview
+    (every record added, value overwritten and list replaced)."""
+    with engine.connect() as conn:
+        return _Applier(conn, tenant_id, load_id, now or utcnow(), dry_run=True).run(sanctions, accounts)

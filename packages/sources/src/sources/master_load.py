@@ -34,6 +34,7 @@ from canonical.master.apply import (
     PersonIn,
     SanctionIn,
     apply_upload,
+    preview_upload,
 )
 from canonical.schema import MODEL
 from sources.extract import coerce
@@ -208,3 +209,16 @@ def load_upload(
     (as_of_date only for a client without the static account view)."""
     sanctions, accounts = master_inputs(source_engine, submission_type, load_id, as_of_date)
     return apply_upload(app_engine, tenant_id, load_id, sanctions, accounts)
+
+
+def preview_load(
+    app_engine: Engine,
+    source_engine: Engine,
+    tenant_id: str,
+    submission_type: str,
+    as_of_date: date | None,
+    load_id: int,
+) -> ApplyResult:
+    """What load_upload would save, without saving anything (result.preview lists every change)."""
+    sanctions, accounts = master_inputs(source_engine, submission_type, load_id, as_of_date)
+    return preview_upload(app_engine, tenant_id, load_id, sanctions, accounts)
