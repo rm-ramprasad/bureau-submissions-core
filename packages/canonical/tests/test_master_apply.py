@@ -7,7 +7,16 @@ import pytest
 from sqlalchemy import func, select
 
 from canonical.db import make_engine, metadata
-from canonical.master.apply import LIST_FIELD, AccountIn, PersonIn, SanctionIn, UploadConflict, apply_upload
+from canonical.master.apply import (
+    LIST_FIELD,
+    AccountIn,
+    Change,
+    PersonIn,
+    SanctionIn,
+    UploadConflict,
+    apply_upload,
+    preview_upload,
+)
 from canonical.master.tables import (
     MASTER_TABLES,
     dm_change_log,
@@ -200,3 +209,61 @@ def test_dates_survive(eng) -> None:
     s = SanctionIn("L1", PersonIn("INDIVIDUAL", {"birth_date": date(1990, 1, 2)}))
     apply_upload(eng, T, 1, [s], [], now=NOW)
     assert _all(eng, dm_sanction)[0].birth_date == date(1990, 1, 2)
+
+
+# ---------------------------------------------------------------- preview (owner 2026-12-01: see before it is saved)
+def _snapshot(eng) -> dict:
+    return {t.name: sorted(map(tuple, _all(eng, t)), key=repr) for t in MASTER_TABLES}
+
+
+def test_a_preview_saves_nothing_and_lists_the_new_records(eng) -> None:
+    r = preview_upload(eng, T, 1, [_acme()], [_acc("A1"), _acc("A2")], now=NOW)
+    assert all(_count(eng, t) == 0 for t in MASTER_TABLES)
+    assert (r.sanctions_added, r.accounts_added, r.changes) == (1, 2, 0)
+    assert r.preview == [Change("ADDED", "dm_sanction", "SR1"), Change("ADDED", "dm_sanction_account", "A1"),
+                         Change("ADDED", "dm_sanction_account", "A2")]  # fmt: skip
+
+
+def test_a_preview_shows_what_the_save_then_does(eng) -> None:
+    apply_upload(eng, T, 1, [_acme()], [_acc()], now=NOW)
+    before = _snapshot(eng)
+    upload = (
+        [_acme(full_name="Acme Traders Pvt", legal_constitution=" ")],
+        [_acc(sanctioned_amount=Decimal("90000.00"))],
+    )
+    p = preview_upload(eng, T, 2, *upload, now=NOW)
+    assert _snapshot(eng) == before  # nothing saved
+    a = apply_upload(eng, T, 2, *upload, now=NOW)
+    for f in ("sanctions_added", "sanctions_updated", "sanctions_unchanged", "accounts_added", "accounts_updated",
+              "accounts_unchanged", "changes", "cleared", "clearable", "warnings", "items"):  # fmt: skip
+        assert getattr(p, f) == getattr(a, f), f
+    assert a.preview == []  # only a preview lists them
+    assert Change("CHANGED", "dm_sanction", "SR1", "full_name", "Acme Traders", "Acme Traders Pvt") in p.preview
+    assert Change("CHANGED", "dm_sanction", "SR1", "legal_constitution", "PROPRIETORSHIP", None) in p.preview
+    assert Change("CHANGED", "dm_sanction_account", "A1", "sanctioned_amount", Decimal("100000.00"),
+                  Decimal("90000.00")) in p.preview  # fmt: skip
+
+
+def test_a_preview_shows_a_replaced_list_with_its_rows(eng) -> None:
+    apply_upload(eng, T, 1, [_acme()], [], now=NOW)
+    moved = SanctionIn("SR/1", PersonIn("ENTITY", {"full_name": "Acme Traders", "legal_constitution": "PROPRIETORSHIP"},
+                                        phones=[{"phone_number": "9000000002"}]))  # fmt: skip
+    p = preview_upload(eng, T, 2, [moved], [], now=NOW)
+    lists = {c.entity: c for c in p.preview if c.kind == "LIST"}
+    assert set(lists) == {"dm_sanction_phone", "dm_sanction_address", "dm_sanction_guarantor",
+                          "dm_sanction_relationship", "dm_sanction_security"}  # fmt: skip
+    phone = lists["dm_sanction_phone"]
+    assert [x["phone_number"] for x in phone.old] == ["9000000001"]
+    assert [x["phone_number"] for x in phone.new] == ["9000000002"]
+    assert lists["dm_sanction_address"].new == [] and lists["dm_sanction_address"].old[0]["pin_code"] == "600001"
+
+
+def test_a_preview_of_an_unchanged_upload_is_empty(eng) -> None:
+    apply_upload(eng, T, 1, [_acme()], [_acc()], now=NOW)
+    p = preview_upload(eng, T, 2, [_acme()], [_acc()], now=NOW)
+    assert (p.preview, p.sanctions_unchanged, p.accounts_unchanged) == ([], 1, 1)
+
+
+def test_a_preview_links_a_new_account_to_a_new_sanction(eng) -> None:
+    p = preview_upload(eng, T, 1, [_acme()], [_acc(), _acc("A9", ref="SR/9")], now=NOW)
+    assert p.accounts_added == 1 and [i["code"] for i in p.items] == ["NO_BORROWER"]

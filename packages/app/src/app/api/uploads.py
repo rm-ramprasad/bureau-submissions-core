@@ -4,7 +4,8 @@ nothing blocks and the type is on the customer tables (Admin page, data source),
 (app.uploadjobs; owner 2026-11-12: progress on screen).
 Requests of such a type then need no workbook of their own; types on the source views keep the in-request upload.
 
-Routes on the API blueprint: GET /api/uploads, GET /api/uploads/<load_id>, POST /api/uploads/<submission_type>.
+Routes on the API blueprint: GET /api/uploads, GET /api/uploads/<load_id>, GET /api/uploads/<load_id>/preview,
+POST /api/uploads/<submission_type>.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from app.api.common import bp, fail, svc
 from app.api.inputs import ISSUES_SHOWN, MAX_UPLOAD, XLSX, _load_json, needs_workbook
 from app.configstore.settings import data_source
 from app.enums import SubmissionType
-from app.uploadjobs import DONE, INTERRUPTED, interrupted, process_upload, record_upload
+from app.uploadjobs import DONE, INTERRUPTED, interrupted, preview_upload, process_upload, record_upload
 from canonical.staging.tables import input_issue, input_load, input_save_item
 from canonical.tenants import InactiveTenantError, TenantNotFoundError
 
@@ -114,6 +115,31 @@ def upload_status(load_id: int):
         out |= {"all_issues": issues, "save_items": _save_items(s.engine, load_id, DETAIL_ROWS),
                 "detail_limit": DETAIL_ROWS}  # fmt: skip
     return jsonify(upload=out)
+
+
+@bp.get("/uploads/<int:load_id>/preview")
+def upload_preview(load_id: int):
+    """What saving this upload in the customer tables would change (field, saved value, upload's value), compared with
+    the customer tables now. Nothing is saved. Only for a loaded upload of a type on the customer tables."""
+    from canonical.master.apply import UploadConflict
+
+    s = svc()
+    tenant_id = _tenant(request.args.get("tenant_id"))
+    with s.engine.connect() as conn:
+        row = conn.execute(select(input_load).where(input_load.c.load_id == load_id,
+                                                     input_load.c.tenant_id == tenant_id)).one_or_none()  # fmt: skip
+    if row is None:
+        fail(f"No upload {load_id}", 404)
+    if row.status != "LOADED":
+        fail(f"Upload {load_id} was not loaded, so there is nothing to compare.", 409)
+    if data_source(s.engine, tenant_id, row.submission_type) != "master":
+        fail(f"{row.submission_type.title()} is on the source views (Admin page, data source): its uploads are not "
+             "saved in the customer tables.", 409)  # fmt: skip
+    try:
+        preview = preview_upload(s.engine, row)
+    except UploadConflict as exc:
+        fail(f"This upload cannot be saved: {exc}", 409)
+    return jsonify(load_id=load_id, preview=preview)
 
 
 @bp.post("/uploads/<submission_type>")
