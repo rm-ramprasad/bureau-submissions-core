@@ -100,7 +100,14 @@ if (-not $FunctionOnly) {
     Step "Deploy pages to $StaticWebApp"
     $token = az staticwebapp secrets list -n $StaticWebApp -g $ResourceGroup --query "properties.apiKey" -o tsv
     Check "az staticwebapp secrets list"
-    try { npx --yes $SwaCli deploy $web --deployment-token $token --env production; Check "swa deploy" }
+    try {  # a second attempt when the CLI's freshly downloaded helper is still busy (spawn ETXTBSY)
+        foreach ($attempt in 1..3) {
+            npx --yes $SwaCli deploy $web --deployment-token $token --env production
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -lt 3) { Write-Host "Pages deploy attempt $attempt failed; trying again in 10 s"; Start-Sleep 10 }
+        }
+        Check "swa deploy"
+    }
     finally { $token = $null }
 }
 

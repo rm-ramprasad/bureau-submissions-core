@@ -93,7 +93,13 @@ jobs:
           sed -i "s#__API_BASE__#$api_base#g; s#__AUTH_ORIGIN__#$auth_origin#g" web/staticwebapp.config.json
           token=$(az staticwebapp secrets list -n "$STATIC_WEB_APP" -g "$RG" --query properties.apiKey -o tsv)
           echo "::add-mask::$token"
-          npx --yes @azure/static-web-apps-cli@2.0.2 deploy web --deployment-token "$token" --env production
+          # The CLI downloads its StaticSitesClient helper and starts it at once; on GitHub's runners that can fail with
+          # "spawn ETXTBSY" (file still busy). A second attempt finds the helper already downloaded.
+          for attempt in 1 2 3; do
+            npx --yes @azure/static-web-apps-cli@2.0.2 deploy web --deployment-token "$token" --env production && break
+            [ "$attempt" = 3 ] && exit 1
+            echo "Pages deploy attempt $attempt failed; trying again in 10 s"; sleep 10
+          done
 
       - name: Smoke test
         run: |
