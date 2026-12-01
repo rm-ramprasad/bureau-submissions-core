@@ -186,6 +186,20 @@ def upload_page(api, data, as_of="2026-09-30", name="Consumer.xlsx", submission_
     return resp.status_code, resp.get_json(silent=True)
 
 
+def confirm(api, load_id):
+    """Confirm a waiting upload as its uploader does: preview (for the marker), then confirm."""
+    status, body = api.get(f"/uploads/{load_id}/preview", tenant_id="nbfc_001")
+    assert status == 200, body
+    return api.post(f"/uploads/{load_id}/confirm", tenant_id="nbfc_001", marker=body["marker"])
+
+
+def upload_and_confirm(api, data):
+    """Upload on the Uploads page (it waits for confirmation), then confirm: (status, confirm response)."""
+    status, out = upload_page(api, data)
+    assert status == 202 and out["upload"]["stage"] == "WAITING", out
+    return confirm(api, out["upload"]["load_id"])
+
+
 def test_an_upload_on_the_uploads_page_is_checked_and_kept_for_its_date(api, engine):
     status, data = upload_page(api, GOOD)
     assert status == 202 and "source views" in data["message"]  # consumer is still on the source views
@@ -208,7 +222,11 @@ def test_a_type_on_the_customer_tables_saves_the_upload_and_its_requests_need_no
 
     S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     status, data = upload_page(api, GOOD)
-    assert status == 202 and "saved in the customer tables" in data["message"], data
+    assert status == 202 and "confirm" in data["message"] and not data["upload"]["applied_at"]
+    with engine.connect() as conn:
+        assert conn.execute(select(dm_sanction)).first() is None  # waits for the uploader
+    status, data = confirm(api, data["upload"]["load_id"])
+    assert status == 200 and "saved in the customer tables" in data["message"], data
     assert data["upload"]["stage"] == "DONE"
     assert data["upload"]["applied_at"] and "accounts" in data["upload"]["apply_summary"]
     with engine.connect() as conn:
@@ -241,8 +259,8 @@ def test_an_upload_the_customer_tables_refuse_keeps_the_reason(api, engine, monk
 
     monkeypatch.setattr("sources.master_load.load_upload", refuse)
     S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
-    status, data = upload_page(api, GOOD)
-    assert status == 202 and "appears twice" in data["message"] and not data["upload"]["applied_at"]
+    status, data = upload_and_confirm(api, GOOD)
+    assert status == 200 and "appears twice" in data["message"] and not data["upload"]["applied_at"]
     assert "not saved in the customer tables" in data["message"]
     _, listed = api.get("/uploads", tenant_id="nbfc_001")
     assert (
@@ -268,14 +286,14 @@ def test_a_database_error_while_saving_is_shown_and_kept_in_plain_words(api, eng
 
     monkeypatch.setattr("sources.master_load.load_upload", fail)
     S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
-    status, data = upload_page(api, GOOD)
+    status, data = upload_and_confirm(api, GOOD)
     reason = ("Cannot insert the value NULL into column 'x', table 'rarfinmisdb.automn.dm_sanction_account'; "
               "column does not allow nulls. INSERT fails.")  # fmt: skip
-    assert status == 202 and data["message"].endswith(reason) and "not saved in the customer tables" in data["message"]
+    assert status == 200 and data["message"].endswith(reason) and "not saved in the customer tables" in data["message"]
     _, listed = api.get("/uploads", tenant_id="nbfc_001")
     assert listed["uploads"][0]["apply_summary"] == f"Not saved: {reason}"
     with engine.connect() as conn:
-        details = conn.execute(select(audit_event.c.details).where(audit_event.c.action == "DATA_UPLOADED")).scalar()
+        details = conn.execute(select(audit_event.c.details).where(audit_event.c.action == "UPLOAD_CONFIRMED")).scalar()
     assert reason in details  # the audit trail has it too
 
 
@@ -332,7 +350,7 @@ def test_the_details_page_lists_every_issue_and_what_the_save_left_out(api, engi
 
     monkeypatch.setattr("sources.master_load.load_upload", saved)
     S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
-    _, data = upload_page(api, GOOD)
+    _, data = upload_and_confirm(api, GOOD)
     u = data["upload"]
     assert u["applied_at"] and "1 account(s) not saved" in u["apply_summary"] and u["not_saved"] == 1
     _, listed = api.get("/uploads", tenant_id="nbfc_001")
@@ -353,7 +371,7 @@ def test_a_failed_save_is_an_item_on_the_details_page(api, engine, monkeypatch):
 
     monkeypatch.setattr("sources.master_load.load_upload", fail)
     S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
-    _, data = upload_page(api, GOOD)
+    _, data = upload_and_confirm(api, GOOD)
     _, one = api.get(f"/uploads/{data['upload']['load_id']}", tenant_id="nbfc_001", details=1)
     assert one["upload"]["not_saved"] == 1
     assert [(i["code"], i["message"]) for i in one["upload"]["save_items"]] == [
@@ -396,7 +414,7 @@ def test_the_preview_after_saving_the_same_file_shows_no_changes(api, engine):
     from app.configstore import settings as S
 
     S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
-    _, data = upload_page(api, GOOD)
+    _, data = upload_and_confirm(api, GOOD)
     status, body = api.get(f"/uploads/{data['upload']['load_id']}/preview", tenant_id="nbfc_001")
     assert status == 200 and body["preview"]["changes"] == [] and body["preview"]["counts"]["values_changed"] == 0
 
@@ -416,3 +434,106 @@ def test_preview_values_are_shown_as_plain_text():
     assert _plain(date(2026, 1, 2)) == "2026-01-02" and _plain(Decimal("1.50")) == "1.50"
     assert _plain(dt(2026, 1, 2, 3)) == "2026-01-02T03:00:00" and _plain(None) is None
     assert _plain([{"d": date(2026, 1, 2), "n": 5}]) == [{"d": "2026-01-02", "n": 5}]
+
+
+# ---------------------------------------------------------------- confirm / discard (owner 2026-12-01)
+def _master(engine):
+    from app.configstore import settings as S
+
+    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
+
+
+def _saved(engine) -> bool:
+    from canonical.master.tables import dm_sanction
+
+    with engine.connect() as conn:
+        return conn.execute(select(dm_sanction)).first() is not None
+
+
+def test_a_waiting_upload_is_not_interrupted_and_a_confirm_saves_it_once(api, engine):
+    from datetime import datetime, timedelta
+
+    from sqlalchemy import update
+
+    _master(engine)
+    _, data = upload_page(api, GOOD)
+    load_id = data["upload"]["load_id"]
+    with engine.begin() as conn:  # waiting an hour is fine: no time limit
+        conn.execute(update(input_load).values(stage_at=datetime.now() - timedelta(hours=1)))
+    _, one = api.get(f"/uploads/{load_id}", tenant_id="nbfc_001")
+    assert one["upload"]["stage"] == "WAITING" and not one["upload"]["apply_summary"]
+    _, listed = api.get("/uploads", tenant_id="nbfc_001")
+    assert listed["uploads"][0]["stage"] == "WAITING"
+    status, body = api.get(f"/uploads/{load_id}/preview", tenant_id="nbfc_001")
+    assert api.post(f"/uploads/{load_id}/confirm", tenant_id="nbfc_001", marker=body["marker"])[0] == 200
+    assert _saved(engine)
+    status, again = api.post(f"/uploads/{load_id}/confirm", tenant_id="nbfc_001", marker=body["marker"])
+    assert status == 409 and "not waiting" in again["error"]  # a double click saves once
+    with engine.connect() as conn:
+        assert conn.execute(select(audit_event.c.action).where(audit_event.c.action == "UPLOAD_CONFIRMED")).scalar()
+
+
+def test_discarding_saves_nothing_and_says_why(api, engine):
+    _master(engine)
+    _, data = upload_page(api, GOOD)
+    load_id = data["upload"]["load_id"]
+    status, out = api.post(f"/uploads/{load_id}/discard", tenant_id="nbfc_001", left=True)
+    assert status == 200 and "nothing was saved" in out["message"]
+    assert not _saved(engine)
+    _, one = api.get(f"/uploads/{load_id}", tenant_id="nbfc_001")
+    assert one["upload"]["stage"] == "DONE"
+    assert one["upload"]["apply_summary"] == "Not saved: discarded: the uploader left the page without confirming"
+    status, _ = api.post(f"/uploads/{load_id}/confirm", tenant_id="nbfc_001", marker="")
+    assert status == 409  # it cannot be confirmed later
+    with engine.connect() as conn:
+        assert conn.execute(select(audit_event.c.action).where(audit_event.c.action == "UPLOAD_DISCARDED")).scalar()
+
+
+def test_a_newer_upload_of_the_type_discards_the_waiting_one(api, engine):
+    _master(engine)
+    _, first = upload_page(api, GOOD)
+    _, second = upload_page(api, GOOD)
+    _, one = api.get(f"/uploads/{first['upload']['load_id']}", tenant_id="nbfc_001")
+    assert one["upload"]["stage"] == "DONE" and "newer upload" in one["upload"]["apply_summary"]
+    assert second["upload"]["stage"] == "WAITING"
+
+
+def test_a_confirm_after_another_save_is_refused_and_the_upload_still_waits(api, engine):
+    _master(engine)
+    _, first = upload_page(api, GOOD)
+    first_id = first["upload"]["load_id"]
+    _, preview = api.get(f"/uploads/{first_id}/preview", tenant_id="nbfc_001")
+    from sqlalchemy import update
+
+    from canonical.db import utcnow
+
+    with engine.begin() as conn:  # as if another upload had been saved after the preview was shown
+        conn.execute(update(input_load).where(input_load.c.load_id != first_id).values(applied_at=utcnow()))
+        conn.execute(input_load.insert().values(tenant_id="nbfc_001", submission_type="COMMERCIAL", file_name="x",
+                                                file_uri="x", sha256="x", status="LOADED", loaded_by="other",
+                                                loaded_at=utcnow(), applied_at=utcnow(), stage="DONE"))  # fmt: skip
+    status, out = api.post(f"/uploads/{first_id}/confirm", tenant_id="nbfc_001", marker=preview["marker"])
+    assert status == 409 and "Review the changes again" in out["error"]
+    assert not _saved(engine)
+    _, one = api.get(f"/uploads/{first_id}", tenant_id="nbfc_001")
+    assert one["upload"]["stage"] == "WAITING"
+    assert confirm(api, first_id)[0] == 200 and _saved(engine)  # a fresh preview, then it saves
+
+
+def test_only_the_uploader_can_confirm_or_discard(api, engine):
+    from sqlalchemy import update
+
+    _master(engine)
+    _, data = upload_page(api, GOOD)
+    load_id = data["upload"]["load_id"]
+    with engine.begin() as conn:
+        conn.execute(update(input_load).values(loaded_by="someone-else"))
+    assert api.post(f"/uploads/{load_id}/confirm", tenant_id="nbfc_001", marker="")[0] == 403
+    assert api.post(f"/uploads/{load_id}/discard", tenant_id="nbfc_001")[0] == 403
+    assert api.post("/uploads/999/discard", tenant_id="nbfc_001")[0] == 404
+    assert not _saved(engine)
+
+
+def test_a_type_on_the_source_views_does_not_wait(api, engine):
+    _, data = upload_page(api, GOOD)
+    assert data["upload"]["stage"] == "DONE"

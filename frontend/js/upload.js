@@ -1,7 +1,15 @@
 // Upload details page (owner 2026-11-12): how one upload was processed: loading, data-quality issues, what the save
 // into the customer tables did and left out. Every list downloads as CSV (made here, from what the page shows).
 const UPLOAD_STAGES = { RECEIVED: "Waiting to start", LOADING: "Loading the sheets", CHECKING: "Checking the data",
-                        SAVING: "Saving in the customer tables" };
+                        SAVING: "Saving in the customer tables", WAITING: "Waiting for confirmation" };
+// Review before saving (owner 2026-12-01): a checked upload of a type on the customer tables waits here; the uploader
+// confirms (saved as shown) or discards. It is reviewed only in the tab that uploaded it, straight after the upload:
+// leaving the page (or opening it anywhere else) discards it.
+const ENTITY_LABELS = { dm_sanction: "Customer", dm_sanction_account: "Loan account", dm_sanction_holder: "Holders",
+  dm_sanction_identifier: "IDs", dm_sanction_phone: "Phones", dm_sanction_email: "E-mails",
+  dm_sanction_address: "Addresses", dm_sanction_guarantor: "Guarantors", dm_sanction_relationship: "Related parties",
+  dm_sanction_security: "Securities", dm_sanction_cheque: "Cheque dishonours" };
+const REVIEW_KEY = (id) => `upload-review-${id}`;
 const ITEM_TITLES = { NO_BORROWER: "Account not saved: no borrower", LISTED_TWICE: "Listed twice, first used",
                       MANY_CLEARED: "Many values cleared", SAVE_FAILED: "Save failed" };
 
@@ -10,11 +18,68 @@ document.addEventListener("alpine:init", () => {
     u: null,
     severity: "",
     timer: null,
+    preview: null,          // {counts, changes, changes_total, warnings, items} while waiting for confirmation
+    marker: "",
+    token: null,
+    deciding: false,
+    reviewNote: "",
 
-    init() { this.load(); },
+    init() {
+      this.load();
+      window.addEventListener("beforeunload", (e) => { if (this.reviewing()) { e.preventDefault(); e.returnValue = ""; } });
+      window.addEventListener("pagehide", () => {
+        if (this.reviewing()) Api.leave(`/uploads/${this.u.load_id}/discard`, { left: true }, this.token);
+      });
+    },
+
+    waiting() { return this.u && this.u.stage === "WAITING"; },
+    reviewing() { return this.waiting() && this.preview && !this.deciding; },
+    entity(e) { return ENTITY_LABELS[e] || e; },
+    added(kind) { return (this.preview?.changes || []).filter((c) => c.kind === "ADDED" && c.entity === kind); },
+    edits() { return (this.preview?.changes || []).filter((c) => c.kind !== "ADDED"); },
+    listRow(r) {
+      return Object.entries(r).filter(([k, v]) => !["seq", "holder_seq"].includes(k) && v !== null && v !== "")
+        .map(([k, v]) => `${k}: ${v}`).join(", ");
+    },
+
+    async startReview() {
+      const id = this.u.load_id;
+      let ours = false;
+      try { ours = sessionStorage.getItem(REVIEW_KEY(id)) === "1"; } catch (e) { /* no storage: not ours */ }
+      if (!ours) {   // not straight after uploading it in this tab: it cannot be reviewed later
+        try { await Api.post(`/uploads/${id}/discard`, { left: true }); } catch (e) { /* someone else's: they decide */ }
+        this.reviewNote = "This upload was not confirmed straight after it was uploaded, so it was discarded. "
+          + "Upload the workbook again to review and save it.";
+        return this.load(false);
+      }
+      try {
+        this.token = await Auth.token();
+        setInterval(async () => { try { this.token = await Auth.token(); } catch (e) { /* keep the last one */ } },
+                    5 * 60 * 1000);   // fresh for the discard sent when the page is left
+        const out = await Api.get(`/uploads/${id}/preview`, { tenant_id: this.$store.app.tenant || "" });
+        this.preview = out.preview;
+        this.marker = out.marker;
+      } catch (e) { App.error(e); }
+    },
+
+    async decide(action) {
+      if (action === "discard" && !confirm("Discard this upload? Nothing will be saved.")) return;
+      this.deciding = true;
+      try {
+        const out = await Api.post(`/uploads/${this.u.load_id}/${action}`,
+                                   action === "confirm" ? { marker: this.marker } : {});
+        try { sessionStorage.removeItem(REVIEW_KEY(this.u.load_id)); } catch (e) { /* fine */ }
+        App.flash(out.message, out.ok === false ? "error" : undefined);
+        this.preview = null;
+        await this.load(false);
+      } catch (e) {
+        App.error(e);
+        if (e.status === 409 && action === "confirm") { this.preview = null; await this.startReview(); }
+      } finally { this.deciding = false; }
+    },
 
     id() { return new URLSearchParams(location.search).get("id"); },
-    running() { return this.u && this.u.stage && this.u.stage !== "DONE"; },
+    running() { return this.u && this.u.stage && !["DONE", "WAITING"].includes(this.u.stage); },
     stageText() { return UPLOAD_STAGES[this.u.stage] || this.u.stage; },
     itemTitle(code) { return ITEM_TITLES[code] || code; },
     issues() { return (this.u.all_issues || []).filter((i) => !this.severity || i.severity === this.severity); },
@@ -23,12 +88,13 @@ document.addEventListener("alpine:init", () => {
       return Object.entries(c).map(([sheet, n]) => `${sheet} ${F.num(n)}`).join(", ");
     },
 
-    async load() {
+    async load(review = true) {
       try {
         const out = await Api.get(`/uploads/${this.id()}`, { details: 1, tenant_id: this.$store.app.tenant || "" });
         this.u = out.upload;
         clearTimeout(this.timer);
-        if (this.running()) this.timer = setTimeout(() => this.load(), 3000);
+        if (this.waiting()) { if (review && !this.preview) await this.startReview(); }
+        else if (this.running()) this.timer = setTimeout(() => this.load(), 3000);
       } catch (e) { App.error(e); }
     },
 
