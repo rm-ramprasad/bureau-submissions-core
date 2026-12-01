@@ -16,8 +16,8 @@
   <div class="page-head">
     <div>
       <h1>Uploads</h1>
-      <p class="subtitle">Upload a workbook whenever it changes: it is checked, and for types on the customer tables
-        (Admin settings, data source) saved in them. A request uses the customer tables as they are then, with the loan
+      <p class="subtitle">Upload a workbook with the new or changed records: it is checked, and for types on the
+        customer tables (Admin settings, data source) you see what it changes and confirm before it is saved. A request uses the customer tables as they are then, with the loan
         system's figures for the request's as-of date.</p>
     </div>
   </div>
@@ -62,7 +62,9 @@
             <td x-show="!running(u)">
               <template x-if="u.applied_at"><div><span class="badge b-SUCCEEDED">Saved</span>
                 <div class="hint error" x-show="u.not_saved" x-text="`${F.num(u.not_saved)} not saved`"></div></div></template>
-              <template x-if="!u.applied_at && u.source === 'master'"><div><span class="badge b-FAILED">Not saved</span>
+              <template x-if="u.stage === 'WAITING'"><div><span class="badge b-PENDING">Waiting for confirmation</span>
+                <div class="hint" x-text="`by ${u.loaded_by}`"></div></div></template>
+              <template x-if="!u.applied_at && u.source === 'master' && u.stage !== 'WAITING'"><div><span class="badge b-FAILED">Not saved</span>
                 <div class="hint" x-text="shortReason(u)"></div></div></template>
               <span class="muted" x-show="!u.applied_at && u.source !== 'master'">Source views: use in a request</span>
             </td>

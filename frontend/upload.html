@@ -24,8 +24,78 @@
 
   <template x-if="u">
     <div>
+      <!-- ---------------------------------------------------------------- review before saving (owner 2026-12-01) -->
+      <div class="panel" x-show="reviewNote"><div class="panel-body error" x-text="reviewNote"></div></div>
+      <div class="panel" x-show="waiting() && !preview && !reviewNote">
+        <div class="panel-body muted" x-text="`Waiting for ${u.loaded_by} to confirm what this upload changes.`"></div>
+      </div>
+      <template x-if="waiting() && preview">
+        <div>
+          <div class="panel">
+            <div class="panel-head"><h2>Review before saving</h2></div>
+            <div class="panel-body">
+              <p>The checks passed. Nothing is saved yet. Below is everything this file changes in the customer tables,
+                compared with what is saved now. Confirm to save exactly this; leaving this page discards the upload.</p>
+              <dl class="facts">
+                <dt>Customers (sanctions)</dt>
+                <dd x-text="`${F.num(preview.counts.sanctions_added)} new · ${F.num(preview.counts.sanctions_updated)} changed · ${F.num(preview.counts.sanctions_unchanged)} unchanged`"></dd>
+                <dt>Loan accounts</dt>
+                <dd x-text="`${F.num(preview.counts.accounts_added)} new · ${F.num(preview.counts.accounts_updated)} changed · ${F.num(preview.counts.accounts_unchanged)} unchanged`"></dd>
+                <dt>Values changed</dt>
+                <dd><span x-text="F.num(preview.counts.values_changed)"></span>
+                  <span class="error" x-show="preview.counts.values_cleared"
+                        x-text="` · ${F.num(preview.counts.values_cleared)} cleared (a blank cell clears the saved value; a list missing from the file is removed)`"></span></dd>
+              </dl>
+              <template x-for="(w, n) in preview.warnings" :key="n"><p class="error" x-text="w"></p></template>
+              <div class="row">
+                <button @click="decide('confirm')" :disabled="deciding">Confirm and save</button>
+                <button class="secondary" @click="decide('discard')" :disabled="deciding">Discard</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel flush" x-show="edits().length">
+            <div class="panel-head"><h2>Changes to saved records</h2></div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Record</th><th>What</th><th>Saved now</th><th>From this file</th></tr></thead>
+              <tbody>
+                <template x-for="(c, n) in edits()" :key="n">
+                  <tr>
+                    <td><span x-text="c.entity === 'dm_sanction_account' ? 'Account' : 'Sanction'"></span>
+                      <span class="mono" x-text="c.key"></span></td>
+                    <td x-text="c.kind === 'LIST' ? entity(c.entity) + ' (whole list)' : entity(c.entity) + ': ' + c.field"></td>
+                    <td><template x-if="c.kind === 'LIST'"><div>
+                        <template x-for="(r, i) in c.old" :key="i"><div x-text="listRow(r)"></div></template>
+                        <span class="muted" x-show="!c.old.length">none</span></div></template>
+                      <span x-show="c.kind !== 'LIST'" x-text="c.old ?? ''"></span></td>
+                    <td :class="(c.kind === 'LIST' ? !c.new.length : c.new === null) ? 'error' : ''">
+                      <template x-if="c.kind === 'LIST'"><div>
+                        <template x-for="(r, i) in c.new" :key="i"><div x-text="listRow(r)"></div></template>
+                        <span x-show="!c.new.length">removed</span></div></template>
+                      <span x-show="c.kind !== 'LIST'" x-text="c.new === null ? 'cleared' : c.new"></span></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table></div>
+          </div>
+
+          <div class="panel" x-show="added('dm_sanction').length || added('dm_sanction_account').length">
+            <div class="panel-head"><h2>New records</h2></div>
+            <div class="panel-body">
+              <p x-show="added('dm_sanction').length"><strong>Sanctions:</strong>
+                <span class="mono" x-text="added('dm_sanction').map((c) => c.key).join(', ')"></span></p>
+              <p x-show="added('dm_sanction_account').length"><strong>Loan accounts:</strong>
+                <span class="mono" x-text="added('dm_sanction_account').map((c) => c.key).join(', ')"></span></p>
+            </div>
+          </div>
+          <p class="muted" x-show="preview.changes_total > preview.changes.length"
+             x-text="`Showing the first ${F.num(preview.changes.length)} of ${F.num(preview.changes_total)} changes; the counts above are complete.`"></p>
+          <p class="muted" x-show="!preview.changes_total">This file changes nothing: everything in it is already saved.</p>
+        </div>
+      </template>
+
       <!-- ---------------------------------------------------------------- how it ended -->
-      <div class="panel">
+      <div class="panel" x-show="!waiting()">
         <div class="panel-head"><h2>Result</h2></div>
         <div class="panel-body">
           <p x-show="running()"><span class="badge b-RUNNING" x-text="stageText() + '…'"></span>

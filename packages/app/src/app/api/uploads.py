@@ -5,7 +5,9 @@ nothing blocks and the type is on the customer tables (Admin page, data source),
 Requests of such a type then need no workbook of their own; types on the source views keep the in-request upload.
 
 Routes on the API blueprint: GET /api/uploads, GET /api/uploads/<load_id>, GET /api/uploads/<load_id>/preview,
-POST /api/uploads/<submission_type>.
+POST /api/uploads/<submission_type>, POST /api/uploads/<load_id>/confirm, POST /api/uploads/<load_id>/discard.
+
+An upload of a type on the customer tables is saved only when its uploader confirms the preview (owner 2026-12-01).
 """
 
 from __future__ import annotations
@@ -21,7 +23,18 @@ from app.api.common import bp, fail, svc
 from app.api.inputs import ISSUES_SHOWN, MAX_UPLOAD, XLSX, _load_json, needs_workbook
 from app.configstore.settings import data_source
 from app.enums import SubmissionType
-from app.uploadjobs import DONE, INTERRUPTED, interrupted, preview_upload, process_upload, record_upload
+from app.uploadjobs import (
+    DONE,
+    INTERRUPTED,
+    ConfirmError,
+    change_marker,
+    confirm_upload,
+    discard_upload,
+    interrupted,
+    preview_upload,
+    process_upload,
+    record_upload,
+)
 from canonical.staging.tables import input_issue, input_load, input_save_item
 from canonical.tenants import InactiveTenantError, TenantNotFoundError
 
@@ -135,11 +148,41 @@ def upload_preview(load_id: int):
     if data_source(s.engine, tenant_id, row.submission_type) != "master":
         fail(f"{row.submission_type.title()} is on the source views (Admin page, data source): its uploads are not "
              "saved in the customer tables.", 409)  # fmt: skip
+    marker = change_marker(s.engine, tenant_id)  # before comparing: a save after this point refuses the confirm
     try:
         preview = preview_upload(s.engine, row)
     except UploadConflict as exc:
         fail(f"This upload cannot be saved: {exc}", 409)
-    return jsonify(load_id=load_id, preview=preview)
+    return jsonify(load_id=load_id, preview=preview, marker=marker)
+
+
+@bp.post("/uploads/<int:load_id>/confirm")
+def upload_confirm(load_id: int):
+    """Save a waiting upload as previewed: {tenant_id, marker (from the preview)}. Only its uploader."""
+    s = svc()
+    body = request.get_json(silent=True) or {}
+    tenant_id = _tenant(body.get("tenant_id"))
+    try:
+        done = confirm_upload(s.engine, load_id, tenant_id, current_user(), str(body.get("marker") or ""))
+    except ConfirmError as exc:
+        fail(str(exc), exc.status)
+    with s.engine.connect() as conn:
+        row = conn.execute(select(input_load).where(input_load.c.load_id == load_id)).one()
+    return jsonify(message=done.message, ok=done.ok, upload=_row_json(s.engine, row))
+
+
+@bp.post("/uploads/<int:load_id>/discard")
+def upload_discard(load_id: int):
+    """Leave a waiting upload unsaved: {tenant_id, left (true when the uploader left the page)}. Only its uploader."""
+    s = svc()
+    body = request.get_json(silent=True) or {}
+    tenant_id = _tenant(body.get("tenant_id"))
+    reason = "the uploader left the page without confirming" if body.get("left") else "the uploader discarded it"
+    try:
+        discard_upload(s.engine, load_id, tenant_id, current_user(), reason)
+    except ConfirmError as exc:
+        fail(str(exc), exc.status)
+    return jsonify(message="Discarded: nothing was saved. Upload the workbook again when it is ready.")
 
 
 @bp.post("/uploads/<submission_type>")

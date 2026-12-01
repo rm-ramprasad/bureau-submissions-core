@@ -124,6 +124,16 @@ const Api = {
     return data;
   },
 
+  // POST while the page is being left (pagehide): no await allowed, so the token is fetched beforehand.
+  leave(path, body, token) {
+    const headers = { "Accept": "application/json", "Content-Type": "application/json" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    try {
+      fetch(`${API_BASE}/api${path}`, { method: "POST", headers, keepalive: true,
+                                        body: JSON.stringify({ tenant: App.store().tenant, ...body }) });
+    } catch (e) { /* leaving anyway */ }
+  },
+
   // GET with the selected NBFC (unless the page passes tenant itself)
   async get(path, params = {}) {
     return this.json(await this.request("GET", path, { tenant: App.store().tenant, ...params }));
