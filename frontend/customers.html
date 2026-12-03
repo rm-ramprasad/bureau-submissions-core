@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customers · Open Terrace Analytics</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="app.css">
+  <script defer src="vendor/oidc-client-ts.min.js"></script>
+  <script defer src="js/core.js"></script>
+  <script defer src="js/customers.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
+</head>
+<body data-nav="customers" data-crumb="Customers">
+<main class="content" x-data="customersPage">
+  <div class="page-head">
+    <div>
+      <h1>Customers</h1>
+      <p class="subtitle">What the customer tables hold after the uploads were saved: one row per sanction. Open one
+        to see its borrower, co-borrowers, contact details, loan accounts and what each upload changed. To correct a
+        record, upload a workbook with the corrected rows on the Uploads page.</p>
+    </div>
+    <div class="segmented">
+      <template x-for="k in kinds" :key="k.value">
+        <a href="#" :class="k.value === kind && 'on'" @click.prevent="kind = k.value; search(1)" x-text="k.label"></a>
+      </template>
+    </div>
+  </div>
+
+  <form class="panel row" @submit.prevent="search(1)">
+    <div style="flex: 1"><label for="q">Search</label>
+      <input id="q" type="search" x-model="q" placeholder="Sanction reference, account number, borrower name or PAN"></div>
+    <div><button type="submit" :disabled="busy">Search</button></div>
+    <div x-show="data?.q"><button type="button" class="secondary" @click="q = ''; search(1)">Clear</button></div>
+  </form>
+
+  <div class="panel flush">
+    <div class="panel-head"><h2 x-text="heading()"></h2></div>
+    <div class="table-wrap" x-show="data?.customers.length"><table>
+      <thead><tr><th>Sanction reference</th><th>Borrower</th><th>Kind</th><th class="num">Loan accounts</th>
+        <th>Last changed</th><th></th></tr></thead>
+      <tbody>
+        <template x-for="c in data?.customers || []" :key="c.sanction_id">
+          <tr class="clickable" @click="location.href = `customer.html?id=${c.sanction_id}`" title="Open the record">
+            <td class="mono" x-text="c.sanction_reference_number"></td>
+            <td><span x-text="c.full_name || '—'"></span>
+              <span class="badge b-FAILED" x-show="!c.is_active">Inactive</span></td>
+            <td x-text="kindLabel(c.party_kind)"></td>
+            <td class="num" x-text="F.num(c.accounts)"></td>
+            <td><span x-text="F.dt(c.updated_at)"></span><div class="hint" x-text="`upload ${c.last_load_id}`"></div></td>
+            <td class="muted">›</td>
+          </tr>
+        </template>
+      </tbody>
+    </table></div>
+    <div class="panel-body muted" x-show="data && !data.customers.length"
+         x-text="data?.q ? 'No customer record matches the search.' : 'No customer records yet: they appear once an upload is confirmed and saved.'"></div>
+    <div class="panel-body row" x-show="pages() > 1">
+      <button type="button" class="secondary" :disabled="busy || data.page <= 1" @click="search(data.page - 1)">‹ Previous</button>
+      <span class="muted" x-text="`Page ${data?.page} of ${pages()}`"></span>
+      <button type="button" class="secondary" :disabled="busy || data.page >= pages()" @click="search(data.page + 1)">Next ›</button>
+    </div>
+  </div>
+</main>
+</body>
+</html>

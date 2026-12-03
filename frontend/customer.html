@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customer record · Open Terrace Analytics</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="app.css">
+  <script defer src="vendor/oidc-client-ts.min.js"></script>
+  <script defer src="js/core.js"></script>
+  <script defer src="js/customers.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
+</head>
+<body data-nav="customers" data-crumb='<a href="customers.html">Customers</a> <span>/</span> Record'>
+<main class="content" x-data="customerPage">
+  <template x-if="d">
+  <div>
+    <div class="page-head">
+      <div>
+        <h1 x-text="d.sanction.full_name || d.sanction.sanction_reference_number"></h1>
+        <p class="subtitle">Sanction <span class="mono" x-text="d.sanction.sanction_reference_number"></span>
+          · <span x-text="kindLabel(d.sanction.party_kind)"></span>
+          · <span x-text="`${d.accounts.length} loan account(s)`"></span>
+          <span class="badge b-FAILED" x-show="!d.sanction.is_active">Inactive</span></p>
+        <p class="hint">First saved by <span x-text="upload(d.sanction.first_load_id)"></span>; last changed by
+          <span x-text="upload(d.sanction.last_load_id)"></span>. To correct it, upload a workbook with the corrected
+          rows on the Uploads page.</p>
+      </div>
+      <div><a class="button secondary" href="customers.html">Back to customers</a></div>
+    </div>
+
+    <div class="segmented" style="margin-bottom: 16px">
+      <a href="#" :class="tab === 'record' && 'on'" @click.prevent="tab = 'record'">Record</a>
+      <a href="#" :class="tab === 'history' && 'on'" @click.prevent="showHistory()">History</a>
+    </div>
+
+    <div x-show="tab === 'record'">
+      <template x-for="p in people()" :key="p.holder_seq">
+        <div class="panel">
+          <div class="panel-head"><h2 x-text="p.title"></h2></div>
+          <div class="panel-body">
+            <dl class="facts">
+              <template x-for="[k, v] in facts(p.row)" :key="k"><div style="display: contents">
+                <dt x-text="k"></dt><dd x-text="v"></dd></div></template>
+            </dl>
+            <template x-for="name in ['identifiers', 'phones', 'emails', 'addresses']" :key="name">
+              <div x-show="listOf(name, p.holder_seq).length" style="margin-top: 14px">
+                <h3 x-text="holderListLabel(name)"></h3>
+                <template x-for="r in listOf(name, p.holder_seq)" :key="r.seq">
+                  <dl class="facts" style="margin-bottom: 8px">
+                    <template x-for="[k, v] in facts(r)" :key="k"><div style="display: contents">
+                      <dt x-text="k"></dt><dd x-text="v"></dd></div></template>
+                  </dl>
+                </template>
+              </div>
+            </template>
+          </div>
+        </div>
+      </template>
+
+      <template x-for="a in d.accounts" :key="a.account_number">
+        <div class="panel">
+          <div class="panel-head"><h2>Loan account <span class="mono" x-text="a.account_number"></span>
+            <span class="badge b-FAILED" x-show="!a.is_active">Inactive</span></h2></div>
+          <div class="panel-body">
+            <dl class="facts">
+              <template x-for="[k, v] in facts(a)" :key="k"><div style="display: contents">
+                <dt x-text="k"></dt><dd x-text="v"></dd></div></template>
+            </dl>
+            <p class="hint">Last changed by <span x-text="upload(a.last_load_id)"></span>. The loan system's figures
+              for a date (balances, overdue) are not stored here.</p>
+          </div>
+        </div>
+      </template>
+
+      <template x-for="[name, rows] in filledLists()" :key="name">
+        <div class="panel">
+          <div class="panel-head"><h2 x-text="sanctionListLabel(name)"></h2></div>
+          <div class="panel-body">
+            <template x-for="r in rows" :key="r.seq">
+              <dl class="facts" style="margin-bottom: 12px">
+                <template x-for="[k, v] in facts(r)" :key="k"><div style="display: contents">
+                  <dt x-text="k"></dt><dd x-text="v"></dd></div></template>
+              </dl>
+            </template>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <div class="panel flush" x-show="tab === 'history'">
+      <div class="panel-head"><h2>What the uploads changed</h2></div>
+      <div class="panel-body muted" x-show="!hist">Loading…</div>
+      <div class="panel-body muted" x-show="hist && !hist.changes.length">No changes since the record was first
+        saved.</div>
+      <div class="table-wrap" x-show="hist?.changes.length"><table>
+        <thead><tr><th>When</th><th>Part</th><th>Field</th><th>Was</th><th>Became</th><th>Upload</th></tr></thead>
+        <tbody>
+          <template x-for="c in hist?.changes || []" :key="c.change_id">
+            <tr>
+              <td x-text="F.dt(c.changed_at)"></td>
+              <td><span x-text="entityLabel(c.entity)"></span>
+                <div class="hint mono" x-show="c.entity === 'dm_sanction_account'" x-text="c.entity_key"></div></td>
+              <td x-text="fieldLabel(c)"></td>
+              <td style="white-space: pre-line" x-text="value(c, 'old_value')"></td>
+              <td style="white-space: pre-line" x-text="value(c, 'new_value')"></td>
+              <td><a :href="`upload.html?id=${c.load_id}`" x-text="upload(c.load_id, hist.uploads)"></a></td>
+            </tr>
+          </template>
+        </tbody>
+      </table></div>
+      <div class="panel-body hint" x-show="hist?.truncated" x-text="`Showing the latest ${hist?.limit} changes.`"></div>
+    </div>
+  </div>
+  </template>
+</main>
+</body>
+</html>

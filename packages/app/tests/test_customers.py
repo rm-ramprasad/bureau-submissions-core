@@ -1,0 +1,114 @@
+"""Customers page API (owner 2026-12-03): the customer tables, read-only: search, one record, its history."""
+
+from datetime import datetime
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import insert
+
+import canonical.master.tables  # noqa: F401  (the customer tables exist in the test database)
+from canonical.master.apply import AccountIn, PersonIn, SanctionIn, apply_upload
+from canonical.staging.tables import input_load
+
+T = "nbfc_001"
+
+
+@pytest.fixture
+def api(make_api):
+    return make_api()
+
+
+def _upload(engine, load_id, tenant=T, name="consumer.xlsx"):
+    with engine.begin() as conn:
+        conn.execute(insert(input_load).values(load_id=load_id, tenant_id=tenant, submission_type="CONSUMER",
+                                               file_name=name, sha256="0" * 64, status="LOADED", loaded_by="asha",
+                                               loaded_at=datetime(2026, 12, 3, 10)))  # fmt: skip
+
+
+def _sanction(ref="SR/1", name="Asha Kumari", pan="ABCPK1234F", phone="9000000001", **values):
+    return SanctionIn(ref, PersonIn("INDIVIDUAL", {"full_name": name, "gender": "FEMALE", **values},
+                                    identifiers=[{"id_type": "PAN", "id_number": pan}],
+                                    phones=[{"phone_number": phone, "phone_type": "MOBILE"}],
+                                    addresses=[{"address_line_1": "12 Main Rd", "state_code": "TAMIL_NADU",
+                                                "pin_code": "600001", "address_category": "PERMANENT"}]))  # fmt: skip
+
+
+def _account(number="ACC-1", ref="SR/1", amount="100000.00"):
+    return AccountIn(number, ref, {"account_type": "BUSINESS_LOAN_UNSECURED", "sanctioned_amount": Decimal(amount)})
+
+
+@pytest.fixture
+def saved(engine):
+    """Two consumer sanctions saved by upload 1; upload 2 changes the first one's name, phone and amount."""
+    _upload(engine, 1, name="first.xlsx")
+    apply_upload(engine, T, 1, [_sanction(), _sanction("SR/2", "Ravi Shankar", "XYZPS9876K", "9000000002")],
+                 [_account(), _account("ACC-2", "SR/2")])  # fmt: skip
+    _upload(engine, 2, name="second.xlsx")
+    apply_upload(engine, T, 2, [_sanction(name="Asha K", phone="9000000009")], [_account(amount="150000.00")])
+    return engine
+
+
+def _ids(body):
+    return [c["sanction_reference_number"] for c in body["customers"]]
+
+
+def test_the_list_shows_the_tenants_sanctions_newest_change_first(api, saved):
+    status, body = api.get("/customers", tenant_id=T)
+    assert status == 200 and body["total"] == 2 and _ids(body) == ["SR/1", "SR/2"]
+    first = body["customers"][0]
+    assert first["full_name"] == "Asha K" and first["accounts"] == 1 and first["last_load_id"] == 2
+    assert first["party_kind"] == "INDIVIDUAL" and first["is_active"] is True
+
+
+@pytest.mark.parametrize(
+    ("q", "found"),
+    [("sr-2", ["SR/2"]), ("SR 1", ["SR/1"]), ("acc-2", ["SR/2"]), ("xyzps9876k", ["SR/2"]), ("shank", ["SR/2"]),
+     ("asha", ["SR/1"]), ("nobody", []), ("%", [])],
+)  # fmt: skip
+def test_search_by_reference_account_pan_or_name(api, saved, q, found):
+    assert _ids(api.get("/customers", tenant_id=T, q=q)[1]) == found
+
+
+def test_the_kind_filter_and_pages(api, saved, monkeypatch):
+    assert api.get("/customers", tenant_id=T, kind="ENTITY")[1]["total"] == 0
+    assert api.get("/customers", tenant_id=T, kind="individual")[1]["total"] == 2
+    monkeypatch.setattr("app.api.customers.PAGE", 1)
+    assert _ids(api.get("/customers", tenant_id=T, page=2)[1]) == ["SR/2"]
+    assert api.get("/customers", tenant_id=T, page="x")[0] == 400
+
+
+def test_another_tenants_records_are_not_shown(api, saved):
+    assert api.get("/customers", tenant_id="nbfc_002")[1]["total"] == 0
+    sid = api.get("/customers", tenant_id=T)[1]["customers"][0]["sanction_id"]
+    assert api.get(f"/customers/{sid}", tenant_id="nbfc_002")[0] == 404
+    assert api.get(f"/customers/{sid}/history", tenant_id="nbfc_002")[0] == 404
+    assert api.get("/customers")[0] == 400  # an NBFC must be chosen
+
+
+def test_one_record_with_its_lists_accounts_and_uploads(api, saved):
+    sid = api.get("/customers", tenant_id=T, q="SR/1")[1]["customers"][0]["sanction_id"]
+    status, body = api.get(f"/customers/{sid}", tenant_id=T)
+    assert status == 200 and body["sanction"]["full_name"] == "Asha K" and body["sanction"]["gender"] == "FEMALE"
+    assert body["holders"] == []  # the borrower is the sanction row itself (holder 0)
+    assert [p["phone_number"] for p in body["holder_lists"]["phones"]] == ["9000000009"]
+    assert body["holder_lists"]["addresses"][0]["address_category"] == "PERMANENT"
+    assert body["holder_lists"]["identifiers"][0]["id_number"] == "ABCPK1234F"
+    assert [a["account_number"] for a in body["accounts"]] == ["ACC-1"]
+    assert body["accounts"][0]["sanctioned_amount"] == "150000.00"
+    assert body["uploads"]["1"]["file_name"] == "first.xlsx" and body["uploads"]["2"]["loaded_by"] == "asha"
+    assert "sanction_id" not in body["accounts"][0] and "tenant_id" not in body["sanction"]
+    assert api.get("/customers/9999", tenant_id=T)[0] == 404
+
+
+def test_history_lists_what_each_upload_changed(api, saved):
+    sid = api.get("/customers", tenant_id=T, q="SR/1")[1]["customers"][0]["sanction_id"]
+    status, body = api.get(f"/customers/{sid}/history", tenant_id=T)
+    assert status == 200 and not body["truncated"]
+    changes = {(c["entity"], c["field"]): c for c in body["changes"]}
+    assert changes[("dm_sanction", "full_name")]["old_value"] == "Asha Kumari"
+    assert changes[("dm_sanction", "full_name")]["new_value"] == "Asha K"
+    assert changes[("dm_sanction_account", "sanctioned_amount")]["entity_key"] == "ACC-1"
+    assert "9000000009" in changes[("dm_sanction_phone", "*list*")]["new_value"]
+    assert {c["load_id"] for c in body["changes"]} == {2} and body["uploads"]["2"]["file_name"] == "second.xlsx"
+    other = api.get("/customers", tenant_id=T, q="SR/2")[1]["customers"][0]["sanction_id"]
+    assert api.get(f"/customers/{other}/history", tenant_id=T)[1]["changes"] == []  # SR/2 never changed

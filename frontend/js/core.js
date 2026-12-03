@@ -321,6 +321,7 @@ const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"
 const NAV = [
   ["Main"], ["howto", "howto.html", "How to", "help"], ["dashboard", "index.html", "Dashboard", "dashboard"],
   ["new", "batch.html", "New request", "new"], ["uploads", "uploads.html", "Uploads", "plus"],
+  ["customers", "customers.html", "Customers", "view"],
   ["Reports"], ["tracker", "tracker.html", "Submission tracker", "tracker"],
   ["tudf", "tudf.html", "File viewer", "view"], ["files", "files.html", "Submitted files", "files"],
   ["audit", "audit.html", "Audit", "audit"],
