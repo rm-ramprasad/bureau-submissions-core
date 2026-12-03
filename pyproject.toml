@@ -23,7 +23,7 @@ shell-azure = { workspace = true }
 dev = [
     "pytest>=8.3",
     "pytest-cov>=6",
-    "hypothesis>=6.170.17",
+    "hypothesis>=6.170.26",
     "ruff>=0.17.6",
     "mypy>=1.13",
     "import-linter>=2.17",
