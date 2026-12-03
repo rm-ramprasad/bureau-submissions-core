@@ -32,6 +32,7 @@ def create_app(services: ApiServices, identify: IdentityProvider, frontend_dir: 
         admin,
         adminpage,
         config,
+        customers,
         dashboard,
         exceptions,
         findings,
