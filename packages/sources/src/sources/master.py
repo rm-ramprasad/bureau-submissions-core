@@ -4,7 +4,12 @@ selected loan account with its position for D (the LMS wins), and copy the resul
 returns the same per-entity SELECTs as sources.views.compile_views, so run_extract is unchanged.
 
 Selection per format (SELECTION): accounts = active accounts of active sanctions whose borrower is of the format's kind
-(INDIVIDUAL / ENTITY), with a position on D. Keys: account_key = the account number; party_key = the sanction
+(INDIVIDUAL / ENTITY), with a position on D. Commercial (owner 2026-12-04, #120): the upload keeps sanctions only; the
+accounts are the LMS's for D (its position rows, lms_type COMMERCIAL), each joined to its saved sanction by the
+sanction's reference key (position sanction_number = automn.fn_ref_key of the LMS's SanctionRefNo, or of an LMS
+upload's Sanction Number; 1:n), and each
+takes the sanction's terms (credit type, repayment frequency, branches, suit). An LMS account whose sanction was never
+uploaded is left out (unlinked_accounts lists it for the request). Keys: account_key = the account number; party_key = the sanction
 reference number for the borrower (one borrower per sanction: a commercial sanction with several accounts is one BS
 with a CR per account), <reference>#<n> for the sanction's other holders (consumer). Guarantors (GS), securities (SS)
 and cheque dishonours (CD) are reported on each account of the sanction; related parties (RS) once per borrower.
@@ -64,11 +69,12 @@ class Selection:
     holder_roles: tuple[str, ...] = ()  # other holders reported as account holders (besides the borrower)
     guarantors: bool = False  # GS rows -> the guarantor entity, per account
     relationships: bool = False  # RS rows -> the relationship entity, per borrower
+    accounts_from_lms: bool = False  # the LMS gives the accounts, joined to the sanction (else dm_sanction_account)
 
 
 SELECTION = {
     "CONSUMER": Selection("INDIVIDUAL", ("CO_BORROWER", "GUARANTOR")),
-    "COMMERCIAL": Selection("ENTITY", guarantors=True, relationships=True),
+    "COMMERCIAL": Selection("ENTITY", accounts_from_lms=True, guarantors=True, relationships=True),
     # MFI: not on the customer tables yet (owner 2026-11-11: MFI later)
 }
 
@@ -94,12 +100,60 @@ def _party_key(ref: ColumnElement[Any], holder_seq: ColumnElement[Any]) -> Colum
     return case((holder_seq == 0, ref), else_=ref + literal("#") + cast(holder_seq, Unicode(10)))
 
 
+def _lms_accounts(selection: Selection, submission_type: str) -> FromClause:
+    """The LMS's accounts on D, each with its saved sanction (by reference key) and the sanction's terms, in the
+    columns of dm_sanction_account (what the builder reads); keyed by the account number."""
+    s, p = dm_sanction.alias("s"), position.alias("p")
+    cols: list[ColumnElement[Any]] = []
+    for c in dm_sanction_account.columns:
+        if c.name in ("account_number", "account_id"):
+            cols.append(p.c.account_number.label(c.name))
+        elif c.name in s.c:  # sanction_id, tenant_id, sanction_ref_key, the terms, is_active ...
+            cols.append(s.c[c.name].label(c.name))
+        else:
+            cols.append(cast(null(), c.type).label(c.name))
+    return (
+        select(*cols, s.c.sanction_reference_number, s.c.ownership_indicator.label("borrower_ownership"),
+               *(p.c[c].label(f"pos_{c}") for c in POSITION_COLUMNS), p.c.account_number.label("account_key"))
+        .select_from(p.join(s, s.c.sanction_ref_key == p.c.sanction_number))
+        .where(p.c.as_of_date == _AS_OF, p.c.lms_type.in_((submission_type, "")), s.c.tenant_id == _TENANT,
+               s.c.is_active == true(), s.c.party_kind == selection.borrower_kind)
+        .subquery("a")
+    )  # fmt: skip
+
+
+def unlinked_accounts(engine: Engine, tenant_id: str, submission_type: str, as_of: Any) -> list[tuple[str, str]]:
+    """The LMS's accounts on `as_of` (the format's own LMS procedure; LMS uploads serve every format, so an upload row
+    of another format's account is not listed) whose sanction is not in the customer tables (never uploaded, or inactive): (account number, sanction reference key), left out of the request. [] unless the format takes its
+    accounts from the LMS."""
+    selection = SELECTION.get(str(submission_type).upper())
+    if selection is None or not selection.accounts_from_lms:
+        return []
+    s, p = dm_sanction, position
+    linked = select(s.c.sanction_ref_key).where(
+        s.c.tenant_id == tenant_id, s.c.is_active == true(), s.c.party_kind == selection.borrower_kind
+    )
+    stmt = (
+        select(p.c.account_number, p.c.sanction_number)
+        .where(p.c.as_of_date == as_of, p.c.lms_type == str(submission_type).upper(),
+               or_(p.c.sanction_number.is_(None), p.c.sanction_number.not_in(linked)))
+        .distinct()
+        .order_by(p.c.account_number)
+    )  # fmt: skip
+    with engine.connect() as conn:
+        return [(str(a), str(r or "")) for a, r in conn.execute(stmt)]
+
+
 class _Builder:
     def __init__(self, selection: Selection, submission_type: str) -> None:
         self.sel, self.submission_type = selection, submission_type
+        self.selected: FromClause
+        if selection.accounts_from_lms:
+            self.selected = _lms_accounts(selection, submission_type)
+            return
         a, s, p = dm_sanction_account.alias("acc"), dm_sanction.alias("s"), position.alias("p")
         # the selected accounts (active, of a borrower of the format's kind) with their position on D
-        self.selected: FromClause = (
+        self.selected = (
             select(a, s.c.sanction_reference_number, s.c.ownership_indicator.label("borrower_ownership"),
                    *(p.c[c].label(f"pos_{c}") for c in POSITION_COLUMNS), a.c.account_number.label("account_key"))
             .select_from(

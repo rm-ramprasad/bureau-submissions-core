@@ -14,6 +14,7 @@ today's code writes from the golden batch keyed by account number.
 
 import json
 from collections import Counter
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from test_worker_golden import GOLDEN_FILES, worker  # noqa: F401  (fixture)
 from app.enums import BureauCode, ReportingCycle, RunMode
 from app.validation.run import store_result
 from bureau_core.contract import ValidationResult
-from canonical.master.apply import apply_upload
+from canonical.master.apply import apply_upload, ref_key
 from canonical.master.tables import dm_sanction, dm_sanction_account
 from canonical.position import POSITION_COLUMNS, VIEW
 from canonical.schema import ENTITY_TABLES, MODEL
@@ -59,10 +60,49 @@ def keyed_by_number(batch: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------------------------------- golden -> L2a/L2b
+TERMS = (
+    "account_type",
+    "payment_frequency",
+    "branch_code",
+    "previous_branch_code",
+    "suit_filed_status",
+    "suit_reference",
+    "suit_amount",
+    "suit_date",
+)  # fmt: skip  (kept on the sanction, owner 2026-12-04)
+
+
+def first_terms(batch: dict) -> dict[str, dict]:
+    """Commercial: each sanction's terms, from its first account in the golden batch."""
+    ref = refs_of(batch)
+    out: dict[str, dict] = {}
+    for a in batch["entities"]["account"]:
+        if a["account_key"] in ref:  # an account without a borrower has no sanction
+            out.setdefault(ref[a["account_key"]], {t: a.get(t) for t in TERMS})
+    return out
+
+
+def sanction_terms(batch: dict) -> dict:
+    """The golden batch as the sanction model reports it (owner 2026-12-04, #120): every account of a commercial
+    sanction takes the sanction's terms (B0004: its second account takes the first's credit type and branch)."""
+    if batch["submission_type"] != "COMMERCIAL":
+        return batch
+    out, ref, terms = json.loads(json.dumps(batch)), refs_of(batch), first_terms(batch)
+    for a in out["entities"]["account"]:
+        if a["account_key"] in ref:
+            a.update(terms[ref[a["account_key"]]])
+    return out
+
+
 def load_master(engine, batch: dict) -> None:
     """Split a golden batch into demographics (the product's loader: entities_to_master -> apply_upload) and positions
-    (the stand-in view)."""
+    (the stand-in view). Commercial: sanctions with their terms, no accounts (the LMS gives them, #120)."""
     sanctions, accounts = entities_to_master(batch["entities"], batch["submission_type"], refs_of(batch))
+    if batch["submission_type"] == "COMMERCIAL":
+        terms = first_terms(batch)
+        sanctions = [replace(s, borrower=replace(s.borrower, values={**s.borrower.values,
+                     **typed("account", terms[s.sanction_reference_number])})) for s in sanctions]  # fmt: skip
+        accounts = []
     apply_upload(engine, "nbfc_001", 1, sanctions, accounts)
     install_positions(engine, batch)
 
@@ -108,11 +148,16 @@ def install_positions(engine, batch: dict) -> None:
     pos = Table(VIEW, meta, *(Column(c, KINDS.get(k, String(100))) for c, k in POSITION_COLUMNS.items()))
     meta.create_all(engine)
     number = {a["account_key"]: a["account_number"] for a in e["account"]}
+    refs = refs_of(batch)  # commercial: the LMS gives each account its sanction (reference key, #120)
+
+    def sanction_key(account_key: str) -> str:
+        return ref_key(refs[account_key]) if account_key in refs else ""
+
     rows = [
         {c: v for c, v in typed("account", a).items() if c in POSITION_COLUMNS}
         | {
             "account_number": a["account_number"],
-            "sanction_number": "",
+            "sanction_number": sanction_key(a["account_key"]),
             "as_of_date": AS_OF,
             "source": "VIEW",
             "lms_type": batch["submission_type"],
@@ -125,7 +170,7 @@ def install_positions(engine, batch: dict) -> None:
             {c: v for c, v in t.items() if c in POSITION_COLUMNS and c != "account_key"}
             | {
                 "account_number": number[h["account_key"]],
-                "sanction_number": "",
+                "sanction_number": sanction_key(h["account_key"]),
                 "as_of_date": t["history_month"],
                 "source": "VIEW",
                 "lms_type": batch["submission_type"],
@@ -173,7 +218,7 @@ NAMES = ["consumer_nbfc_001", "commercial_nbfc_001"]
 def test_the_master_snapshot_is_the_golden_snapshot(engine, name):
     sid, batch = extract_from_master(engine, name)
     got = per_account(snapshot_rows(engine, sid))  # parties compared per account they hold (keys differ)
-    want = per_account(keyed_by_number(per_sanction(batch))["entities"])
+    want = per_account(keyed_by_number(per_sanction(sanction_terms(batch)))["entities"])
     for entity in MODEL.entities:
         expected = Counter(_comparable(entity, r) for r in want.get(entity, []))
         actual = Counter(_comparable(entity, r) for r in got[entity])
@@ -253,8 +298,15 @@ def test_the_master_snapshot_writes_the_golden_files(engine, worker, name):  # n
         golden_lines = (GOLDEN_FILES / f"commercial_nbfc_001_{bureau}.txt").read_bytes().split(b"\r\n")
         lines = content.split(b"\r\n")
         extra = list((Counter(lines) - Counter(golden_lines)).elements())
-        assert not Counter(golden_lines) - Counter(lines), bureau  # every golden line is still there
-        assert [x[:2] for x in extra] == [b"SS"], (bureau, extra)  # one security added (B0004's other account)
+        missing = list((Counter(golden_lines) - Counter(lines)).elements())
+        # owner 2026-12-04 (#120): B0004 (one sanction, two loans) takes its sanction's terms on both loans, so it is
+        # one borrower block (BS, its AS and RS once) with both CRs; its second CR has the sanction's credit type
+        # (2000, was 3000). Plus the second security on each account (securities belong to the sanction).
+        assert sorted(x[:2] for x in missing) == [b"AS", b"BS", b"CR", b"RS", b"RS", b"TS"], (bureau, missing)
+        assert sorted(x[:2] for x in extra) == [b"CR", b"SS", b"TS"], (bureau, extra)
+        (old_cr,), (new_cr,) = [x for x in missing if x[:2] == b"CR"], [x for x in extra if x[:2] == b"CR"]
+        assert old_cr.replace(b"|USD|3000|", b"|USD|2000|") == new_cr, bureau  # only the credit type changed
+        assert b"BS|BR16||Deccan Infra Projects Limited" in b"".join(missing)  # the second borrower block
 
 
 def test_history_is_off_unless_asked(engine):
@@ -291,18 +343,43 @@ def install_keyed_views(engine, batch: dict) -> None:
         with engine.begin() as conn:
             conn.execute(text(f"CREATE VIEW automn.vw_{t}_account_static AS SELECT 1 AS load_id, {', '.join(workbook)} "
                               f"FROM automn.src_{t}_account"))  # fmt: skip
-    if t == "commercial":  # account -> sanction (the golden borrower)
-        with engine.begin() as conn:
-            conn.execute(text("CREATE VIEW automn.vw_commercial_account_ref AS SELECT 1 AS load_id, account_key AS "
-                              "account_number, party_key AS sanction_reference_number "
-                              "FROM automn.src_commercial_account_holder"))  # fmt: skip
+    if t == "commercial":  # the upload at sanction level (#119): keyed by the sanction (the golden borrower)
+        install_sanction_views(engine, batch)
+
+
+def install_sanction_views(engine, batch: dict) -> None:
+    """Stand-ins for automn.vw_commercial_sanction_<entity> over the keyed views: the borrower's rows keyed by its
+    sanction, a sanction's GS / SS / CD once (not per account), and its terms from its first account."""
+    from sqlalchemy import text
+
+    e, by_sanction = batch["entities"], "JOIN automn.src_commercial_account_holder h ON h.account_key = x.account_key"
+    terms = first_terms(batch)
+    with engine.begin() as conn:
+        for entity in ("party", "party_identifier", "party_phone", "party_email", "party_address", "relationship"):
+            if e.get(entity):
+                conn.execute(text(f"CREATE VIEW automn.vw_commercial_sanction_{entity} AS "
+                                  f"SELECT * FROM automn.vw_commercial_{entity}"))  # fmt: skip
+        conn.execute(text("CREATE VIEW automn.vw_commercial_sanction_account_holder AS SELECT 1 AS load_id, "
+                          "party_key AS account_key, party_key FROM automn.vw_commercial_party"))  # fmt: skip
+        for entity in ("guarantor", "security", "cheque_dishonour"):
+            if e.get(entity):
+                cols = ", ".join(f"x.{c.name}" for c in MODEL.entities[entity].columns if c.name != "account_key")
+                conn.execute(text(f"CREATE VIEW automn.vw_commercial_sanction_{entity} AS SELECT DISTINCT 1 AS "
+                                  f"load_id, h.party_key AS account_key, {cols} FROM automn.src_commercial_{entity} x "
+                                  f"{by_sanction}"))  # fmt: skip
+        rows = " UNION ALL ".join(
+            "SELECT 1 AS load_id, " + ", ".join([f"'{ref}' AS sanction_reference_number", *(
+                f"{'NULL' if v is None else repr(str(v))} AS {k}" for k, v in t.items())])
+            for ref, t in terms.items()
+        )  # fmt: skip
+        conn.execute(text(f"CREATE VIEW automn.vw_commercial_sanction_terms AS {rows}"))
 
 
 @pytest.mark.parametrize("name", NAMES)
 def test_parity_report_on_the_golden_data_is_identical(engine, name):
     from sources.master_parity import compare
 
-    batch = keyed_by_number(per_sanction(golden_json(name)[0]))  # rarfincare's views repeat GS/SS per account
+    batch = keyed_by_number(per_sanction(sanction_terms(golden_json(name)[0])))  # the views repeat GS/SS per account
     install_keyed_views(engine, batch)
     install_positions(engine, batch)
     history = batch["submission_type"] == "CONSUMER"
@@ -319,17 +396,18 @@ def test_parity_report_on_the_golden_data_is_identical(engine, name):
 def test_parity_report_shows_what_differs(engine):
     """An account from an earlier upload, still in the master and in the LMS for the date but not in this upload:
     the new path reports it, today's path does not. The report names it."""
-    from canonical.master.apply import AccountIn, PersonIn, SanctionIn
+    from canonical.master.apply import PersonIn, SanctionIn
     from sources.master_parity import compare
 
-    batch = keyed_by_number(per_sanction(golden_json("commercial_nbfc_001")[0]))  # the views repeat SS per account
+    batch = keyed_by_number(per_sanction(sanction_terms(golden_json("commercial_nbfc_001")[0])))  # SS per account
     install_keyed_views(engine, batch)
     install_positions(engine, batch)
-    apply_upload(engine, "nbfc_001", 0, [SanctionIn("OLD-B", PersonIn("ENTITY", {"full_name": "Old Borrower"}))],
-                 [AccountIn("OLD-1", "OLD-B")])  # fmt: skip
+    apply_upload(
+        engine, "nbfc_001", 0, [SanctionIn("OLD-B", PersonIn("ENTITY", {"full_name": "Old Borrower"}))], []
+    )  # fmt: skip  (its account comes from the LMS, #120)
     with engine.begin() as conn:
         conn.execute(insert(Table(VIEW, MetaData(schema="automn"), autoload_with=conn)).values(
-            account_number="OLD-1", sanction_number="", as_of_date=AS_OF, current_balance=1, source="VIEW",
+            account_number="OLD-1", sanction_number="OLDB", as_of_date=AS_OF, current_balance=1, source="VIEW",
             lms_type="COMMERCIAL"))  # fmt: skip
     report = compare(engine, engine, "nbfc_001", "COMMERCIAL", AS_OF, 1)
     assert not report["same"] and "part(s) differ" in report["summary"][0]
@@ -404,7 +482,7 @@ def test_records_that_cannot_reach_a_file_are_set_aside(engine):
     the date) in today's snapshot. A record needs both, so neither reaches a file in either path."""
     from sources.master_parity import compare
 
-    batch = keyed_by_number(per_sanction(golden_json("commercial_nbfc_001")[0]))  # the views repeat SS per account
+    batch = keyed_by_number(per_sanction(sanction_terms(golden_json("commercial_nbfc_001")[0])))  # SS per account
     e = batch["entities"]
     e["account"].append({**e["account"][0], "account_key": "NOHOLDER-1", "account_number": "NOHOLDER-1"})
     e["party"].append({**e["party"][0], "party_key": "NOACC-B"})
@@ -430,7 +508,7 @@ def test_the_pipeline_follows_the_data_source_setting(engine):
     from app.configstore import settings as S
     from app.pipeline.views import ViewsPipeline
 
-    batch = keyed_by_number(per_sanction(golden_json("commercial_nbfc_001")[0]))  # the views repeat SS per account
+    batch = keyed_by_number(per_sanction(sanction_terms(golden_json("commercial_nbfc_001")[0])))  # SS per account
     install_keyed_views(engine, batch)
     install_positions(engine, batch)
     services = SimpleNamespace(app_engine=engine, source_engine=engine)
@@ -444,11 +522,29 @@ def test_the_pipeline_follows_the_data_source_setting(engine):
         assert conn.execute(select(func.count()).select_from(dm_sanction_account)).scalar_one() == 0
     compiled = ViewsPipeline._compiled(services, tenant, request, 1)
     assert compiled.version.startswith("master-") and "account_history" not in compiled.sql
-    with engine.connect() as conn:
-        assert conn.execute(select(func.count()).select_from(dm_sanction_account)).scalar_one() == len(
-            batch["entities"]["account"]
-        )
+    with engine.connect() as conn:  # sanctions only; the LMS gives the 18 accounts (#120)
+        assert conn.execute(select(func.count()).select_from(dm_sanction_account)).scalar_one() == 0
         assert conn.execute(select(func.count()).select_from(dm_sanction)).scalar_one() == 17  # B0004: 2 accounts
     result = run_extract(tenant=tenant, compiled=compiled, submission_type="COMMERCIAL", as_of_date=AS_OF,
                          app_engine=engine, source_engine=engine, snapshots=SnapshotRepository(engine), owner="t")  # fmt: skip
     assert result.row_counts["account"] == len(batch["entities"]["account"])
+
+
+def test_lms_accounts_join_the_uploaded_sanctions_and_the_rest_are_listed(engine):
+    """Owner 2026-12-04 (#120): the upload keeps sanctions; the LMS's accounts for the date join them by reference
+    key (1:n). An LMS account whose sanction was never uploaded is left out and listed."""
+    from sources.master import unlinked_accounts
+
+    batch, _ = golden_json("commercial_nbfc_001")
+    load_master(engine, batch)
+    pos = Table(VIEW, MetaData(schema="automn"), autoload_with=engine)
+    with engine.begin() as conn:
+        conn.execute(insert(pos).values(account_number="NEW-1", sanction_number="F012202526", as_of_date=AS_OF,
+                                        current_balance=5, source="VIEW", lms_type="COMMERCIAL"))  # fmt: skip
+    assert unlinked_accounts(engine, "nbfc_001", "COMMERCIAL", AS_OF) == [("NEW-1", "F012202526")]
+    assert unlinked_accounts(engine, "nbfc_001", "CONSUMER", AS_OF) == []  # consumer keeps its saved accounts
+    compiled = compile_master(engine, "COMMERCIAL")
+    result = run_extract(tenant=TenantRepository(engine).get("nbfc_001"), compiled=compiled,
+                         submission_type="COMMERCIAL", as_of_date=AS_OF, app_engine=engine, source_engine=engine,
+                         snapshots=SnapshotRepository(engine), owner="t")  # fmt: skip
+    assert result.row_counts["account"] == len(batch["entities"]["account"])  # NEW-1 is not reported

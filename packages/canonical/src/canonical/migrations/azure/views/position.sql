@@ -14,7 +14,10 @@
 -- vw_pos_account_position is A and B together; a client uses one of them (the configured mapping, PR 6, will generate
 -- only the client's own). lms_type says which LMS view a row came from (CONSUMER / COMMERCIAL; '' for an upload): the
 -- same account can be in both of rarfincare's LMS views, and each format reads its own (2026-11-10, parity report). Every column is CAST so the parts line up. No tenant column: one client per database, as in
--- the other source views. sanction_number is '' for LMS views until the mapping names a column (ADR open point).
+-- the other source views. sanction_number is '' for the consumer LMS view; for the commercial LMS view it is the
+-- sanction's reference key, automn.fn_ref_key(SanctionRefNo), and for an LMS upload the key of its Sanction Number:
+-- a commercial request joins each LMS account to its saved sanction (dm_sanction.sanction_ref_key) by it (owner
+-- 2026-12-04, #120: the upload keeps sanctions only).
 -- 2026-11-12 (owner): the account's sanction terms (date opened ... remark) are read here too, by the request's date.
 
 -- ---------------------------------------------------------------- A1: consumer LMS view
@@ -84,7 +87,7 @@ GO
 CREATE OR ALTER VIEW automn.vw_pos_lms_commercial AS
 SELECT
     CAST(l.AccountNumber AS VARCHAR(50)) AS account_number,
-    CAST('' AS VARCHAR(50)) AS sanction_number,
+    CAST(automn.fn_ref_key(l.SanctionRefNo) AS VARCHAR(100)) AS sanction_number,
     CAST(l.transactiondate AS DATE) AS as_of_date,
     CAST(l.[Current Balance] AS DECIMAL(20, 2)) AS current_balance,
     CAST(l.[Amount Overdue] AS DECIMAL(20, 2)) AS amount_overdue,
@@ -172,7 +175,7 @@ GO
 CREATE OR ALTER VIEW automn.vw_pos_upload AS
 SELECT
     CAST(x.account_number AS VARCHAR(50)) AS account_number,
-    CAST(x.sanction_key AS VARCHAR(50)) AS sanction_number,
+    CAST(COALESCE(automn.fn_ref_key(x.sanction_key), '') AS VARCHAR(100)) AS sanction_number,  -- the reference key
     x.as_of_date AS as_of_date,
     automn.fn_amount(x.current_balance) AS current_balance,
     automn.fn_amount(x.amount_overdue) AS amount_overdue,
