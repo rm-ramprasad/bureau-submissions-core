@@ -185,7 +185,10 @@ class _Loader:
                 self.issue(
                     "WARN",
                     "DUPLICATE_ROW",
-                    f"{s.sheet} row {n}: the same as row {seen[values]} (values trimmed); not loaded again",
+                    (
+                        f"{s.sheet} row {n} ({s.columns[s.key]} {row[s.key]}): the same as row {seen[values]}"
+                        " (values trimmed); not loaded again"
+                    ),
                     s.sheet,
                     n,
                 )

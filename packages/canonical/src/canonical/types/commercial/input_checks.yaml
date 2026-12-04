@@ -48,8 +48,9 @@ sheets:
       - {id: BS_LINKED, check: in_sheet, columns: [sanction_reference_number], other_sheet: Sanction,
          other_column: sanction_reference_number, match: alnum, severity: block,
          message: Sanction Reference Number is not in the Sanction sheet, so this borrower reaches no loan}
-      - {id: BS_DUPLICATE, check: duplicate, columns: [sanction_reference_number], severity: block,
-         message: The same Sanction Reference Number has two borrower rows; keep one}
+      - {id: BS_DUPLICATE, check: duplicate, columns: [sanction_reference_number], name: borrower_name,
+         severity: block, message: "One borrower row per Sanction Reference Number: delete the extra row, or correct
+           its number if it is a different borrower"}
       - {id: BS_REQUIRED, check: required, columns: [borrower_name, borrowers_legal_constitution_label],
          severity: block, message: Required borrower field is empty}
       - {id: BS_PAN_FORMAT, check: pattern, columns: [pan], pattern: "^[A-Z]{5}[0-9]{4}[A-Z]$", severity: warn,
