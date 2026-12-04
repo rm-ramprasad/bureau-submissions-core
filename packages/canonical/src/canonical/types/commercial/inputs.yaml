@@ -57,8 +57,7 @@ sheets:
     mobile_number_s: Mobile Number(s)
     telephone_area_code: Telephone Area Code
     telephone_number_s: Telephone Number(s)
-    fax_area_code: Fax Area Code
-    fax_number_s: Fax Number(s)
+    email_id: Email ID  # owner 2026-12-04: the AS sheet has Filler2 and Email ID where Fax Area Code / Number were
 - sheet: RS
   table: stg_commercial_rs
   key: sanction_reference_number

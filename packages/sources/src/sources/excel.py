@@ -111,7 +111,7 @@ class _Loader:
                         wanted[key],
                     )
                 found[wanted[key]] = i
-            elif key not in HELPER_HEADERS:
+            elif key not in HELPER_HEADERS and not key.startswith("filler"):  # Filler, Filler2, ...
                 unmapped.append(str(h).strip())
         missing = [s.columns[c] for c in s.columns if c not in found]
         if missing:

@@ -82,8 +82,8 @@ sheets:
          message: Country is not a known label}
       - {id: AS_LOCATION_LABEL, check: label, columns: [borrower_office_location_type_label],
          code_list: address_category, severity: block, message: Office location type is not a known label}
-      - {id: AS_FAX_HOLDS_EMAIL, check: pattern, columns: [fax_number_s], pattern: "^[^@]*$", severity: warn,
-         message: "Fax Number(s) holds an e-mail address: it is not reported as fax or e-mail; move it to the right column"}
+      - {id: AS_EMAIL_FORMAT, check: pattern, columns: [email_id], pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+         severity: warn, message: "Email ID is not a valid e-mail address: it is not reported"}
 
   # ---------------------------------------------------------------- relationships (promoters, directors, ...)
   - sheet: RS

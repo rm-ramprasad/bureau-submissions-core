@@ -43,6 +43,7 @@ MIGRATIONS = [
     "026_input_check_policy",
     "027_drop_mfi",
     "028_commercial_sanction_upload",
+    "029_commercial_as_email",
 ]
 
 
