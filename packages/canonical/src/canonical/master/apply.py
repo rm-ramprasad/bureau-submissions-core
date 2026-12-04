@@ -244,6 +244,7 @@ class _Applier:
         self.result = ApplyResult()
         self.log: list[dict[str, Any]] = []
         self._placeholder = 0
+        self._unchanged: set[str] = set()
 
     def _write(self, statement: Any, rows: Any = None) -> None:
         """Run one write, unless this is a preview."""
@@ -285,6 +286,7 @@ class _Applier:
             existing.update({r[key_col]: r for r in self.conn.execute(q).mappings()})
         ids: dict[str, int] = {}
         added = updated = 0
+        self._unchanged = set()  # saved rows whose fields are the same
         for k, new in rows.items():
             old = existing.get(k)
             if old is None:
@@ -305,16 +307,18 @@ class _Applier:
                 self._write(update(table).where(table.c[id_col] == old[id_col])
                             .values(**new, last_load_id=self.load_id, updated_at=self.now))  # fmt: skip
                 updated += 1
+            else:
+                self._unchanged.add(k)
         self._counts = (added, updated, len(rows) - added - updated)
         return ids
 
     def _replace(self, table: Table, sanction_id: int, cols: tuple[str, ...], new: tuple[tuple[Any, ...], ...],
-                 label: str, key: str) -> None:  # fmt: skip
-        """Replace one sanction's rows of a list table (cols in key order first) if they differ."""
+                 label: str, key: str) -> bool:  # fmt: skip
+        """Replace one sanction's rows of a list table (cols in key order first) if they differ; True if they did."""
         query = select(*(table.c[c] for c in cols)).where(table.c.sanction_id == sanction_id)
         old = tuple(sorted((tuple(r) for r in self.conn.execute(query)), key=lambda t: t[:2]))
         if old == tuple(sorted(new, key=lambda t: t[:2])):
-            return
+            return False
         if old:
             self.result.clearable += 1
             if not new:
@@ -328,6 +332,7 @@ class _Applier:
             self._write(insert(table), [{"sanction_id": sanction_id, "sanction_ref_key": key,
                                                **dict(zip(cols, item, strict=True)),
                                                "load_id": self.load_id} for item in new])  # fmt: skip
+        return True
 
     def run(self, sanctions: Sequence[SanctionIn], accounts: Sequence[AccountIn]) -> ApplyResult:
         res = self.result
@@ -338,13 +343,17 @@ class _Applier:
         res.sanctions_added, res.sanctions_updated, res.sanctions_unchanged = self._counts
         for key, s in ss.items():
             sid = sanction_ids[key]
-            self._replace(dm_sanction_holder, sid, ("holder_seq", "role", "party_kind", *HOLDER_FIELDS), s.holders,
-                          key, key)  # fmt: skip
+            changed = [self._replace(dm_sanction_holder, sid, ("holder_seq", "role", "party_kind", *HOLDER_FIELDS),
+                                     s.holders, key, key)]  # fmt: skip
             for name, table in HOLDER_LISTS.items():
-                self._replace(table, sid, ("holder_seq", "seq", *HOLDER_LIST_FIELDS[name]), s.holder_lists[name], key,
-                              key)  # fmt: skip
+                changed.append(self._replace(table, sid, ("holder_seq", "seq", *HOLDER_LIST_FIELDS[name]),
+                                             s.holder_lists[name], key, key))  # fmt: skip
             for name, table in SANCTION_LISTS.items():
-                self._replace(table, sid, ("seq", *SANCTION_LIST_FIELDS[name]), s.lists[name], key, key)
+                changed.append(self._replace(table, sid, ("seq", *SANCTION_LIST_FIELDS[name]), s.lists[name], key, key))
+            # a saved sanction whose fields are the same but whose lists (e-mails, phones, ...) change is changed too
+            if key in self._unchanged and any(changed):
+                res.sanctions_updated += 1
+                res.sanctions_unchanged -= 1
 
         accs: dict[str, tuple[str, str, tuple[Any, ...]]] = _first_wins(
             [(_key(a.account_number, "An account"), _key(ref_key(a.sanction_reference_number), f"Account "
