@@ -56,6 +56,7 @@ from bureau_core.text import as_date
 from canonical.staging.spec import load_spec, type_file
 from canonical.staging.tables import input_issue, input_load, staging_tables
 
+MAX_LABELS_SHOWN = 12  # accepted labels listed when a value is not one of them
 MAX_DIFFERENCES = 3  # differing columns named in a duplicate's detail
 MAX_ISSUES_PER_CHECK = 200  # issues listed per check; the rest are counted in one summary issue
 CHECKS = {
@@ -99,6 +100,7 @@ class Check:
 class SheetChecks:
     sheet: str
     checks: tuple[Check, ...]
+    identify: tuple[str, ...] = ()  # columns that name a row's record in messages, besides the sheet's key
 
 
 @dataclass(frozen=True)
@@ -134,7 +136,7 @@ def parse(raw: dict, submission_type: str, columns: set[str] | dict[str, set[str
     where = f"{submission_type} input_checks.yaml"
     if isinstance(raw, dict) and "sheets" in raw and not set(raw) - {"sheets"}:
         blocks = raw["sheets"]
-    elif isinstance(raw, dict) and not set(raw) - {"sheet", "checks"} and raw.get("checks"):
+    elif isinstance(raw, dict) and not set(raw) - {"sheet", "checks", "identify"} and raw.get("checks"):
         blocks = [raw]
     else:
         raise CheckDefinitionError(f"{where}: needs 'sheet' and a non-empty 'checks' list (or 'sheets')")
@@ -142,15 +144,19 @@ def parse(raw: dict, submission_type: str, columns: set[str] | dict[str, set[str
     seen: set[str] = set()
     sheets = []
     for block in blocks:
-        if not isinstance(block, dict) or set(block) - {"sheet", "checks"} or not block.get("checks"):
+        if not isinstance(block, dict) or set(block) - {"sheet", "checks", "identify"} or not block.get("checks"):
             raise CheckDefinitionError(f"{where}: each sheet needs 'sheet' and a non-empty 'checks' list")
         sheet = str(block["sheet"])
         if cols_of(sheet) is None:
             raise CheckDefinitionError(f"{where}: sheet {sheet!r} is not in inputs.yaml")
+        identify = tuple(block.get("identify") or ())
+        if unknown := [c for c in identify if c not in cast(set, cols_of(sheet))]:
+            raise CheckDefinitionError(f"{where} [{sheet}]: identify: not columns of the sheet: {unknown}")
         sheets.append(
             SheetChecks(
                 sheet,
                 tuple(_parse_checks(block["checks"], f"{where} [{sheet}]", cast(set, cols_of(sheet)), cols_of, seen)),
+                identify,
             )
         )
     return CheckSet(submission_type, tuple(sheets))
@@ -269,7 +275,7 @@ class _Run:
     def any_of(self, c):
         for r in self.rows:
             if all(r[col] is None for col in c.columns):
-                yield r["source_row"], None, f"none of {', '.join(c.columns)}"
+                yield r["source_row"], None, f"{' and '.join(self.header(col) for col in c.columns)} are all empty"
 
     def duplicate(self, c):
         groups = defaultdict(list)
@@ -441,10 +447,15 @@ class _Run:
                     ),
                 )
             return
+        from canonical.labels import label_names
+
+        names = label_names(self.app, self.type, c.options["code_list"])
+        shown = ", ".join(names[:MAX_LABELS_SHOWN]) + (f" and {len(names) - MAX_LABELS_SHOWN} more" if len(names) >
+                                                      MAX_LABELS_SHOWN else "")  # fmt: skip
         for r in self.rows:
             for col in c.columns:
                 if r[col] is not None and normalise(r[col]) not in allowed:
-                    yield r["source_row"], col, f"'{r[col]}' is not a label of {c.options['code_list']}"
+                    yield r["source_row"], col, f"{self.header(col)} '{r[col]}' is not accepted; use one of: {shown}"
 
     def label_matches_code(self, c):
         from bureau_core.types import type_definition
@@ -474,6 +485,15 @@ def _client_settings(engine: Engine, load_id: int, submission_type: str, checks:
     return check_policy.apply(checks, check_policy.policies(engine, tenant_id, submission_type))
 
 
+def _who(row: dict | None, key: str, identify: tuple[str, ...], headers: dict[str, str]) -> str:
+    """' (Sanction Reference Number 301/2024-25, Borrower's Name SRI TRADERS)': the row's record, as the user knows
+    it (owner 2026-12-04: a row number alone does not say which customer)."""
+    if row is None:
+        return ""
+    parts = [f"{headers.get(c, c)} {row[c]}" for c in (key, *identify) if c in row and row[c] is not None]
+    return f" ({', '.join(parts)})" if parts else ""
+
+
 def run_checks(
     engine: Engine,
     load_id: int,
@@ -495,6 +515,7 @@ def run_checks(
     spec = load_spec(submission_type)
     tables, loaded = staging_tables(spec), {}
     headers = {s.sheet: s.columns for s in spec.sheets}
+    keys = {s.sheet: s.key for s in spec.sheets}
 
     def rows_of(sheet: str) -> list[dict]:
         if sheet not in loaded:
@@ -528,8 +549,11 @@ def run_checks(
                 result.blocking += len(found)
             else:
                 result.warnings += len(found)
+            by_row = {r["source_row"]: r for r in rows_of(block.sheet)}
             for n, col, detail in found[:MAX_ISSUES_PER_CHECK]:
-                where = f"row {n}: " if n else ""
+                who = "" if c.check == "duplicate" else _who(by_row.get(n), keys[block.sheet], block.identify,
+                                                              headers.get(block.sheet) or {})  # fmt: skip
+                where = f"{block.sheet} row {n}{who}: " if n else ""
                 issues.append(
                     {
                         "load_id": load_id,

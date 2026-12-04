@@ -55,7 +55,7 @@ def apply(checks: CheckSet, pol: dict[str, dict[str, Any]]) -> CheckSet:
     sheets = []
     for s in checks.sheets:
         kept = tuple(c for c in (effective(c, pol.get(c.id)) for c in s.checks) if c is not None)
-        sheets.append(SheetChecks(s.sheet, kept))
+        sheets.append(SheetChecks(s.sheet, kept, s.identify))
     return replace(checks, sheets=tuple(sheets))
 
 
