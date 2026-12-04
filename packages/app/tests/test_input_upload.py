@@ -269,6 +269,19 @@ def test_an_upload_the_customer_tables_refuse_keeps_the_reason(api, engine, monk
     )
 
 
+def test_an_upload_with_no_sanction_is_not_shown_as_saved(api, engine, monkeypatch):
+    """Upload 67 (2026-12-04): nothing reached the customer tables, yet the page said "Saved ... 0 added"."""
+    from app.configstore import settings as S
+    from canonical.master.apply import ApplyResult
+
+    monkeypatch.setattr("sources.master_load.load_upload", lambda *_a, **_k: ApplyResult())
+    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
+    status, data = upload_and_confirm(api, GOOD)
+    assert status == 200 and not data["upload"]["applied_at"] and "not saved in the customer tables" in data["message"]
+    _, listed = api.get("/uploads", tenant_id="nbfc_001")
+    assert listed["uploads"][0]["apply_summary"].startswith("Not saved: the upload has no sanction with a borrower")
+
+
 def test_a_database_error_while_saving_is_shown_and_kept_in_plain_words(api, engine, monkeypatch):
     """Upload 50 (2026-11-12): the database refused an account row; the page said nothing. Now it says why."""
     from app.configstore import settings as S

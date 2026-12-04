@@ -96,14 +96,15 @@ def has_views(engine: Engine, submission_type: str) -> bool:
     return all(view_name(submission_type, e) in found for e in REQUIRED_ENTITIES)
 
 
-def compile_views(engine: Engine, submission_type: str, *, dated: bool = True) -> CompiledViews:
+def compile_views(
+    engine: Engine, submission_type: str, *, dated: bool = True, required: tuple[str, ...] = REQUIRED_ENTITIES
+) -> CompiledViews:
     """The per-entity SELECTs over the type's views, filtered on :load_id and :as_of_date (dated=False: on :load_id
-    only, for what does not depend on a date: the customer tables' load, owner 2026-11-12)."""
+    only, for what does not depend on a date: the customer tables' load, owner 2026-11-12). submission_type names the
+    views' prefix (vw_<type>_<entity>); required: the entities whose views must exist."""
     with engine.connect() as conn:
         found = _views(conn, f"vw_{str(submission_type).lower()}_")
-        missing = [
-            view_name(submission_type, e) for e in REQUIRED_ENTITIES if view_name(submission_type, e) not in found
-        ]
+        missing = [view_name(submission_type, e) for e in required if view_name(submission_type, e) not in found]
         if missing:
             raise ViewError(
                 f"Required views missing in schema {SCHEMA}: {', '.join(missing)} (scripts: canonical/migrations/)"

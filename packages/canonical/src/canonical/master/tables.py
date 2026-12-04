@@ -115,6 +115,16 @@ dm_sanction = Table(
     Column("sanction_reference_number", Unicode(KEY_LENGTH), nullable=False),  # as written (shown, reported)
     Column("sanction_ref_key", Unicode(KEY_LENGTH), nullable=False),  # the key: letters and digits, upper case
     *_person(),  # the borrower
+    # the sanction's terms from the workbook (commercial: Sanction and BS sheets; owner 2026-12-04, migration 028):
+    # each loan account of the sanction takes them at request time (the LMS gives the accounts, 1:n)
+    Column("account_type", _code()),
+    Column("payment_frequency", _code()),
+    Column("branch_code", Unicode(20)),
+    Column("previous_branch_code", Unicode(20)),
+    Column("suit_filed_status", _code()),
+    Column("suit_reference", Unicode(50)),
+    Column("suit_amount", _AMOUNT),
+    Column("suit_date", Date),
     *_versioned(),
     UniqueConstraint("tenant_id", "sanction_ref_key", name="uq_dm_sanction_ref_key"),
 )

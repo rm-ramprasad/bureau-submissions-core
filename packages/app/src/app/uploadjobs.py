@@ -245,6 +245,13 @@ def save_upload(engine: Engine, row: Any) -> tuple[bool, str, str | None]:
         _stage(engine, load_id, SAVING, apply_summary=f"Not saved: {reason}"[:1000])
         _items(engine, load_id, [{"code": "SAVE_FAILED", "message": f"Nothing was saved: {reason}"}])
         return False, f"{name} was not saved in the customer tables: {reason}", reason
+    if not (res.sanctions_added or res.sanctions_updated or res.sanctions_unchanged):  # never "Saved" for nothing
+        reason = (
+            "the upload has no sanction with a borrower to save (no Sanction Reference Number with its borrower row)"
+        )
+        _stage(engine, load_id, SAVING, apply_summary=f"Not saved: {reason}"[:1000])
+        _items(engine, load_id, [*res.items, {"code": "NOTHING_SAVED", "message": f"Nothing was saved: {reason}"}])
+        return False, f"{name} was not saved in the customer tables: {reason}", reason
     left_out = sum(1 for i in res.items if i["code"] == "NO_BORROWER")
     summary = (f"sanctions {res.sanctions_added} added, {res.sanctions_updated} updated; accounts "
                f"{res.accounts_added} added, {res.accounts_updated} updated; {res.changes} values changed"
