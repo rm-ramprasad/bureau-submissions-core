@@ -14,7 +14,9 @@ The checks are data: canonical/types/<type>/input_checks.yaml.
 Check kinds (`columns` are staging columns of the sheet):
   required         each listed column has a value
   any_of           at least one of the columns has a value
-  duplicate        no two rows share the values of `columns` (all columns of the sheet when `columns: all`)
+  duplicate        no two rows share the values of `columns` (all columns of the sheet when `columns: all`); the
+                   detail names the shared values, `name` (a column, e.g. the borrower's name) and up to
+                   MAX_DIFFERENCES columns in which the two rows differ, so the user can tell which row to keep
   unique_where     at most one row per `columns` value among rows where `where` (column: value) holds
   consistent       rows with the same `by` value (e.g. an account) have the same value in each of `columns`
                    (account-level fields repeated on every borrower row); the first row's value is the one used
@@ -54,6 +56,7 @@ from bureau_core.text import as_date
 from canonical.staging.spec import load_spec, type_file
 from canonical.staging.tables import input_issue, input_load, staging_tables
 
+MAX_DIFFERENCES = 3  # differing columns named in a duplicate's detail
 MAX_ISSUES_PER_CHECK = 200  # issues listed per check; the rest are counted in one summary issue
 CHECKS = {
     "required",
@@ -167,7 +170,11 @@ def _parse_checks(raw_checks, where: str, columns: set[str], cols_of, seen: set)
             raise CheckDefinitionError(f"{label}: severity must be block or warn")
         cols = c.get("columns", [])
         cols = sorted(columns) if cols == "all" else list(cols)
-        named = [*cols, *(c[k] for k in ("pin", "state", "other", "by", "code") if k in c), *(c.get("where") or {})]
+        named = [
+            *cols,
+            *(c[k] for k in ("pin", "state", "other", "by", "code", "name") if k in c),
+            *(c.get("where") or {}),
+        ]
         unknown = [n for n in named if n not in columns]
         if unknown:
             raise CheckDefinitionError(f"{label} ({c['id']}): not columns of the sheet: {unknown}")
@@ -232,9 +239,22 @@ def _key(c: Check):
 
 
 class _Run:
-    def __init__(self, rows: list[dict], as_of: date, source: Engine, app: Engine, submission_type: str, rows_of=None):
+    def __init__(
+        self,
+        rows: list[dict],
+        as_of: date,
+        source: Engine,
+        app: Engine,
+        submission_type: str,
+        rows_of=None,
+        headers: dict[str, str] | None = None,
+    ):
         self.rows, self.as_of, self.source, self.app, self.type = rows, as_of, source, app, submission_type
         self.rows_of = rows_of  # sheet name -> that sheet's rows of the same upload (in_sheet)
+        self.headers = headers or {}  # staging column -> the workbook's header, in sheet order
+
+    def header(self, col: str) -> str:
+        return self.headers.get(col, col)
 
     def run(self, c: Check):
         """Yield (row number or None, column or None, detail)."""
@@ -254,10 +274,34 @@ class _Run:
     def duplicate(self, c):
         groups = defaultdict(list)
         for r in self.rows:
-            groups[tuple(r[col] for col in c.columns)].append(r["source_row"])
+            groups[tuple(r[col] for col in c.columns)].append(r)
         for rows in groups.values():
-            for n in rows[1:]:
-                yield n, None, f"same as row {rows[0]}"
+            for r in rows[1:]:
+                yield r["source_row"], None, self._duplicate_detail(c, r, rows[0])
+
+    def _duplicate_detail(self, c: Check, r: dict, first: dict) -> str:
+        """e.g. 'Sanction Reference Number 301/2024-25 also on row 71, Borrower's Name SRI TRADERS; differs in
+        Borrower's Name: SRI TRADERS PVT here, SRI TRADERS on row 71'."""
+        at = first["source_row"]
+        shared = ", ".join(f"{self.header(col)} {r[col] or 'empty'}" for col in c.columns)
+        name = c.options.get("name")
+        if name and name not in c.columns:
+            shared += f"; {self.header(name)} {r[name] or 'empty'}"
+        plain = lambda v: " ".join(str(v).split()).casefold() if v is not None else None  # noqa: E731
+        differ = [col for col in self.headers if col not in c.columns and plain(r[col]) != plain(first[col])]
+        if not differ:
+            alike = any(r[col] != first[col] for col in self.headers)
+            return f"{shared}; also on row {at}, " + (
+                "the same apart from case or spacing: delete this row"
+                if alike
+                else "otherwise the same: delete this row"
+            )
+        listed = "; ".join(
+            f"{self.header(col)}: {r[col] or 'empty'} here, {first[col] or 'empty'} on row {at}"
+            for col in differ[:MAX_DIFFERENCES]
+        )
+        more = f"; and {len(differ) - MAX_DIFFERENCES} more column(s)" if len(differ) > MAX_DIFFERENCES else ""
+        return f"{shared}; also on row {at}, differs in {listed}{more}"
 
     def unique_where(self, c):
         groups = defaultdict(list)
@@ -448,7 +492,9 @@ def run_checks(
     if checks is None:
         return result
     checks = _client_settings(engine, load_id, submission_type, checks)
-    tables, loaded = staging_tables(load_spec(submission_type)), {}
+    spec = load_spec(submission_type)
+    tables, loaded = staging_tables(spec), {}
+    headers = {s.sheet: s.columns for s in spec.sheets}
 
     def rows_of(sheet: str) -> list[dict]:
         if sheet not in loaded:
@@ -462,7 +508,15 @@ def run_checks(
 
     issues = []
     for block in checks.sheets:
-        run = _Run(rows_of(block.sheet), as_of_date, source_engine or engine, engine, submission_type, rows_of)
+        run = _Run(
+            rows_of(block.sheet),
+            as_of_date,
+            source_engine or engine,
+            engine,
+            submission_type,
+            rows_of,
+            headers.get(block.sheet),
+        )
         for c in block.checks:
             if c.check in skip_kinds:
                 continue

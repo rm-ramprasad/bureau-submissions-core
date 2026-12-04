@@ -15,7 +15,7 @@ checks:
     check: duplicate
     columns: [curr_new_account_no, consumer_name, date_of_birth]
     severity: block
-    message: The same borrower is listed twice on this account
+    message: "The same borrower is listed twice on this account: delete the extra row"
   # An account may have several rows with the same ownership indicator (e.g. two "1"s): each row is its own borrower
   # (account number + Excel row), so it is not a duplicate. Shown as an observation only (user, 2026-10-29).
   - id: TWO_PRIMARY_OWNERS

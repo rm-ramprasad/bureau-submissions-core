@@ -404,6 +404,9 @@ def test_commercial_problems(engine):
     assert not result.passed
     sheets = {i["code"]: i["sheet"] for i in result.issues}
     assert sheets["DQ.BS_LINKED"] == "BS" and sheets["DQ.SANCTION_REF_NOT_IN_VIEW"] == "Sanction"
+    dup = next(i["message"] for i in result.issues if i["code"] == "DQ.BS_DUPLICATE")
+    assert f"Sanction Reference Number {REF}; Borrower" in dup and "SRI TRADERS PVT" in dup
+    assert "also on row 2, differs in Borrower" in dup and "SRI TRADERS PVT here, SRI TRADERS on row 2" in dup
     assert next(i for i in result.issues if i["code"] == "DQ.SANCTION_ROWS_DIFFER")["severity"] == "WARN"
 
 
@@ -485,3 +488,22 @@ def test_locked_checks_and_reasons(engine):
     assert result.blocking == 1 and result.by_check["REQUIRED"] == 1
     assert check_policy.clear_policy(engine, "nbfc_001", "CONSUMER", "REQUIRED")
     assert not check_policy.clear_policy(engine, "nbfc_001", "CONSUMER", "REQUIRED")
+
+
+def test_a_duplicate_differing_only_in_case_says_delete_it(engine):
+    result = commercial(engine, {"Sanction": [SANCTION], "BS": [BS, {**BS, "borrower_name": "Sri  Traders"}]})
+    dup = next(i["message"] for i in result.issues if i["code"] == "DQ.BS_DUPLICATE")
+    assert "also on row 2, the same apart from case or spacing: delete this row" in dup
+
+
+def test_a_duplicate_names_at_most_three_differences(engine):
+    other = {
+        **BS,
+        "borrower_name": "X",
+        "member_branch_code": "02",
+        "pan": "AAAPA1234A",
+        "borrowers_legal_constitution_label": "Partnership",
+    }
+    result = commercial(engine, {"Sanction": [SANCTION], "BS": [BS, other]})
+    dup = next(i["message"] for i in result.issues if i["code"] == "DQ.BS_DUPLICATE")
+    assert dup.count(" here, ") == 3 and "and 1 more column(s)" in dup
