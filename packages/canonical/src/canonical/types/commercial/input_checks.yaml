@@ -10,6 +10,7 @@
 sheets:
   # ---------------------------------------------------------------- Sanction: the loans' link to the view
   - sheet: Sanction
+    identify: [customer_name]  # names the record in messages, after the Sanction Reference Number
     checks:
       - id: SANCTION_REF_NOT_IN_VIEW
         check: in_source
@@ -44,6 +45,7 @@ sheets:
 
   # ---------------------------------------------------------------- borrower
   - sheet: BS
+    identify: [borrower_name]  # names the record in messages, after the Sanction Reference Number
     checks:
       - {id: BS_LINKED, check: in_sheet, columns: [sanction_reference_number], other_sheet: Sanction,
          other_column: sanction_reference_number, match: alnum, severity: block,
@@ -85,6 +87,7 @@ sheets:
 
   # ---------------------------------------------------------------- relationships (promoters, directors, ...)
   - sheet: RS
+    identify: [full_name, business_entity_name]  # names the record in messages, after the Sanction Reference Number
     checks:
       - {id: RS_LINKED, check: in_sheet, columns: [sanction_reference_number], other_sheet: Sanction,
          other_column: sanction_reference_number, match: alnum, severity: block,
@@ -110,6 +113,7 @@ sheets:
 
   # ---------------------------------------------------------------- guarantors
   - sheet: GS
+    identify: [full_name, guarantor_entity_name]  # names the record in messages, after the Sanction Reference Number
     checks:
       - {id: GS_LINKED, check: in_sheet, columns: [sanction_reference_number], other_sheet: Sanction,
          other_column: sanction_reference_number, match: alnum, severity: block,

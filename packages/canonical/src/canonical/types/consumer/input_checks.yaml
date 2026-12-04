@@ -7,6 +7,7 @@
 # checked where the view does not supply them (account type, ownership, collateral, payment frequency).
 
 sheet: Consumer
+identify: [consumer_name]  # names the record in messages, after the account number
 
 checks:
   # ---------------------------------------------------------------- double entries

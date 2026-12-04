@@ -118,8 +118,9 @@ def _issue_summary(engine: Engine, load_id: int) -> list[dict]:
 
 
 def _title(message: str | None) -> str:
-    """'row 12: Gender is not a known label ('F' ...)' -> 'Gender is not a known label'."""
-    text = re.sub(r"^row \d+: ", "", message or "")
+    """'Consumer row 12 (Account No A1, Consumer Name ASHA): Gender is not a known label ('F' ...)' -> 'Gender is not
+    a known label' (also the older 'row 12: ...')."""
+    text = re.sub(r"^(?:[\w-]+ )?row \d+(?: \(.*?\))?: ", "", message or "", flags=re.S)
     return re.sub(r" \(.*\)$", "", text, flags=re.S)
 
 

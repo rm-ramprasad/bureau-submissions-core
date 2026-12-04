@@ -550,3 +550,16 @@ def test_only_the_uploader_can_confirm_or_discard(api, engine):
 def test_a_type_on_the_source_views_does_not_wait(api, engine):
     _, data = upload_page(api, GOOD)
     assert data["upload"]["stage"] == "DONE"
+
+
+def test_issue_titles_drop_the_row_and_its_record():
+    from app.api.inputs import _title
+
+    assert (
+        _title(
+            "RS row 187 (Sanction Reference Number E003, Full Name A (P) LTD): The related party needs a name "
+            "(Full Name and Business Entity Name are all empty)"
+        )
+        == "The related party needs a name"
+    )
+    assert _title("row 12: Gender is not a known label ('F')") == "Gender is not a known label"

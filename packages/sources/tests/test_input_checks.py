@@ -84,7 +84,7 @@ def test_unknown_labels_block_with_row_and_column(engine):
         ("PAYMENT_FREQUENCY_LABEL", 2, "payment_frequency_label"),
     } <= found(result) and not result.passed
     message = next(i["message"] for i in result.issues if i["code"] == "DQ.STATE_LABEL")
-    assert "'Tamilnadu' is not a label of state_code" in message
+    assert "State Code 1 (Name) 'Tamilnadu' is not accepted; use one of: ANDAMAN" in message
 
 
 def test_labels_come_from_the_reference_table(engine):
@@ -404,7 +404,10 @@ def test_commercial_problems(engine):
     assert not result.passed
     sheets = {i["code"]: i["sheet"] for i in result.issues}
     assert sheets["DQ.BS_LINKED"] == "BS" and sheets["DQ.SANCTION_REF_NOT_IN_VIEW"] == "Sanction"
+    linked = next(i["message"] for i in result.issues if i["code"] == "DQ.BS_LINKED")
+    assert linked.startswith("BS row 4 (Sanction Reference Number 777/2025-26, Borrower‟s Name SRI TRADERS): ")
     dup = next(i["message"] for i in result.issues if i["code"] == "DQ.BS_DUPLICATE")
+    assert dup.startswith("BS row 3: ")  # the detail names the record already
     assert f"Sanction Reference Number {REF}; Borrower" in dup and "SRI TRADERS PVT" in dup
     assert "also on row 2, differs in Borrower" in dup and "SRI TRADERS PVT here, SRI TRADERS on row 2" in dup
     assert next(i for i in result.issues if i["code"] == "DQ.SANCTION_ROWS_DIFFER")["severity"] == "WARN"
