@@ -1,5 +1,6 @@
 """Applying an upload to the L2a customer tables (sanction model, owner 2026-11-11): one test per rule."""
 
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -124,6 +125,15 @@ def test_lists_are_replaced_per_sanction(eng) -> None:
     assert [p.phone_number for p in _all(eng, dm_sanction_phone)] == ["9000000002", "9000000003"]
     assert _count(eng, dm_sanction_guarantor) == _count(eng, dm_sanction_address) == 0  # replaced by nothing
     assert any(e == "dm_sanction_guarantor" and f == LIST_FIELD for e, _, f, *_ in _log(eng))
+
+
+def test_a_sanction_whose_only_change_is_a_new_list_counts_as_changed(eng) -> None:
+    apply_upload(eng, T, 1, [_acme(), _acme("SR/2")], [], now=NOW)
+    a = _acme()
+    with_email = replace(a, borrower=replace(a.borrower, emails=[{"email": "info@acme.in"}]))
+    for run in (preview_upload, apply_upload):
+        r = run(eng, T, 2, [with_email, _acme("SR/2")], [], now=NOW)
+        assert (r.sanctions_added, r.sanctions_updated, r.sanctions_unchanged) == (0, 1, 1), run.__name__
 
 
 def test_consumer_holders_keep_their_order_and_contacts(eng) -> None:
