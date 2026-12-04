@@ -11,7 +11,7 @@ from app.adjustments.extract import SqlAdjustments
 from app.bureaus import BureauProfile
 from app.pipeline.base import Services
 from app.requests import RequestResult, SubmissionRequest
-from app.validation.run import ValidationSummary, validate_snapshot
+from app.validation.run import ValidationSummary, add_warnings, validate_snapshot
 from app.validation.settings import load_rule_set
 from bureau_core.formats.tudf.engine import FileStats
 from canonical.lms_cr import fetch_cr
@@ -25,6 +25,10 @@ from sources.views import CompiledViews, compile_views
 FileWriter = Callable[
     [Services, SubmissionRequest, Snapshot, BureauProfile, datetime], list[tuple[str | None, bytes, FileStats]]
 ]
+
+
+UNLINKED_RULE = "LMS.NO_SANCTION"  # an LMS account whose sanction is not in the customer tables (left out)
+MAX_UNLINKED = 1000  # findings listed per request
 
 
 class EmptySnapshotError(RuntimeError):
@@ -54,6 +58,7 @@ class ViewsPipeline:
             services.source_engine, services.app_engine, str(request.submission_type), request.as_of_date, by=owner
         )
         compiled = self._compiled(services, tenant, request, load_id)
+        unlinked = self._unlinked(services, tenant, request, compiled)
         extract = run_extract(
             tenant=tenant,
             compiled=compiled,
@@ -73,6 +78,10 @@ class ViewsPipeline:
                 f"No loans for {day}: the LMS procedure returned 0 rows for this date. "
                 "Try again once the LMS has the day's figures."
                 if fetched is not None and fetched.rows == 0
+                else f"No loans for {day}: the LMS has {len(unlinked)} account(s) for this date, but none of their "
+                f"sanctions is in the customer tables (e.g. {', '.join(sorted({r for _, r in unlinked})[:3])}). "
+                "Upload the workbook with these Sanction Reference Numbers, then try again."
+                if unlinked
                 else f"No loans for {day}: the snapshot has 0 records (no account has both customer data and "
                 "LMS figures for this date)."
             )
@@ -80,7 +89,34 @@ class ViewsPipeline:
             raise EmptySnapshotError(message)
         rules = load_rule_set(services.app_engine, tenant.tenant_id, request.submission_type)
         result = validate_snapshot(services.app_engine, services.snapshots, extract.snapshot_id, rules)
+        add_warnings(
+            services.app_engine,
+            extract.snapshot_id,
+            UNLINKED_RULE,
+            "account",
+            [
+                {
+                    "account_key": a,
+                    "value": r,
+                    "message": f"Loan {a} is in the LMS for this date, but its sanction "
+                    f"({r or 'none'}) is not in the customer tables: not reported. Upload the workbook with its sanction.",
+                }
+                for a, r in unlinked[:MAX_UNLINKED]
+            ],
+        )  # fmt: skip (owner 2026-12-04: left out, with a warning)
         return extract.snapshot_id, result
+
+    @staticmethod
+    def _unlinked(
+        services: Services, tenant: Tenant, request: SubmissionRequest, compiled: CompiledViews
+    ) -> list[tuple[str, str]]:
+        """On the customer tables: the LMS's accounts for the date whose sanction was never uploaded (commercial)."""
+        if not compiled.version.startswith("master-"):
+            return []
+        from sources.master import unlinked_accounts
+
+        return unlinked_accounts(services.source_engine, tenant.tenant_id, str(request.submission_type),
+                                 request.as_of_date)  # fmt: skip
 
     @staticmethod
     def _compiled(services: Services, tenant: Tenant, request: SubmissionRequest, load_id: int | None) -> CompiledViews:

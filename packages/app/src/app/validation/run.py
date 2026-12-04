@@ -178,6 +178,24 @@ def validate_snapshot(
     )
 
 
+def add_warnings(engine: Engine, snapshot_id: int, rule_id: str, entity: str, rows: list[dict[str, Any]]) -> None:
+    """Add WARN findings to a validated snapshot that its rules did not raise (e.g. LMS accounts the request left
+    out): rows hold account_key / party_key / value / message. Nothing else of the result changes."""
+    if not rows:
+        return
+    with engine.begin() as conn:
+        conn.execute(insert(validation_finding), [
+            {"snapshot_id": snapshot_id, "rule_id": rule_id, "entity": entity, "outcome": str(Outcome.WARN),
+             "account_key": r.get("account_key"), "party_key": r.get("party_key"),
+             "value": (r.get("value") or None) and str(r["value"])[:500], "message": str(r["message"])[:500]}
+            for r in rows
+        ])  # fmt: skip
+        conn.execute(
+            insert(validation_summary),
+            [dict(snapshot_id=snapshot_id, rule_id=rule_id, outcome=str(Outcome.WARN), finding_count=len(rows))],
+        )
+
+
 def store_result(conn: Connection, snapshot_id: int, submission_type: str, core: CoreResult) -> None:
     """Replace the snapshot's stored validation with the core's result (findings, record outcomes, summary) and
     freeze the translations it used (the app database's, the same rows the core was given)."""
