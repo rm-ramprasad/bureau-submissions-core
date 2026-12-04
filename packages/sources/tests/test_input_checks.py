@@ -386,7 +386,7 @@ def test_commercial_problems(engine):
                     "address_line_1": "1 MAIN RD",
                     "state_label": "Tamilnadu",
                     "pin_code": "600001",
-                    "fax_number_s": "owner@example.com",
+                    "email_id": "owner at example.com",  # not an e-mail address
                 }
             ],
         },
@@ -399,7 +399,7 @@ def test_commercial_problems(engine):
         ("BS_DUPLICATE", 3, None),
         ("BS_LINKED", 4, "sanction_reference_number"),
         ("AS_STATE_LABEL", 2, "state_label"),
-        ("AS_FAX_HOLDS_EMAIL", 2, "fax_number_s"),
+        ("AS_EMAIL_FORMAT", 2, "email_id"),
     } <= got
     assert not result.passed
     sheets = {i["code"]: i["sheet"] for i in result.issues}

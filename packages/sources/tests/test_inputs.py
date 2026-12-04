@@ -356,3 +356,18 @@ def test_values_are_trimmed_and_repeated_rows_loaded_once(engine):
         (2, "16"),
         (4, "17"),
     ]
+
+
+def test_filler_columns_are_skipped_without_a_warning(engine):
+    """The AS sheet has 'Filler2' and 'Email ID' where the fax columns were (owner 2026-12-04)."""
+    from canonical.staging.spec import load_spec
+
+    as_sheet = next(s for s in load_spec("COMMERCIAL").sheets if s.sheet == "AS")
+    data = workbook(
+        "COMMERCIAL",
+        {"AS": [{"sanction_reference_number": "19", "email_id": "a@b.in"}]},
+        headers={"AS": [*as_sheet.columns.values(), "Filler2"]},
+    )
+    result = load(engine, "COMMERCIAL", data)
+    assert result.status == "LOADED" and not [i for i in result.issues if i.code == "COLUMN_UNMAPPED"]
+    assert staged(engine, "COMMERCIAL", "AS")[0]["email_id"] == "a@b.in"

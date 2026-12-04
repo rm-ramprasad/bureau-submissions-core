@@ -27,7 +27,8 @@
 --   - One borrower per loan account: party_key = the view's AccountNumber, filled from the reference's BS row.
 --   - The view wins where it has the field (the CR line). Credit type, repayment frequency and suit details are not
 --     in the view: they come from Sanction.
---   - CD rows with nothing filled are not reported. Fax Number(s) is not reported (it held e-mails).
+--   - CD rows with nothing filled are not reported. AS has Email ID (reported) instead of fax (2026-12-04); RS / GS
+--     Fax Number(s) is not reported (it held e-mails).
 --   - '(Name)' columns hold labels -> join automn.vw_ref_label; code columns -> join automn.vw_ref_code
 --     (01_reference.sql): an unknown value is passed on as it is, so validation reports it.
 
@@ -552,6 +553,14 @@ CROSS APPLY (VALUES
      'OFFICE', a.source_row + 100000)
 ) p(phone_number, phone_type, priority)
 WHERE NULLIF(LTRIM(RTRIM(p.phone_number)), '') IS NOT NULL;
+GO
+
+-- AS Email ID (owner 2026-12-04): the borrower's e-mail, one per AS row that has one, in sheet order.
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_party_email AS
+SELECT s.load_id, s.sanction_reference_number AS party_key, a.email_id AS email, a.source_row AS priority
+FROM automn.vw_commercial_sanction_ref s
+JOIN automn.stg_commercial_as a ON a.load_id = s.load_id AND automn.fn_ref_key(a.sanction_reference_number) = s.ref_key
+WHERE a.email_id LIKE '%_@_%._%';
 GO
 
 CREATE OR ALTER VIEW automn.vw_commercial_sanction_relationship AS
