@@ -200,19 +200,29 @@ def _master_data(engine: Engine) -> None:
                 loaded_at=datetime(2027, 1, 1),
             )
         ).inserted_primary_key[0]
-        rows = [("MST-C1", "31122026", "1000.50"), ("MST-C1", "15112026", "1100.00"), ("MST-C1", "20112026", "1090.00"),
-                ("MST-K1", "31122026", "5000.00")]  # fmt: skip
+        rows = [("MST-C1", None, "31122026", "1000.50"), ("MST-C1", None, "15112026", "1100.00"),
+                ("MST-C1", None, "20112026", "1090.00"), ("MST-K1", "MST/SR-K", "31122026", "5000.00")]  # fmt: skip
         conn.execute(
             insert(stg_lms_position),
-            [dict(load_id=load, source_row=i + 2, account_number=a, position_date=d, current_balance=b, days_past_due="0")
-             for i, (a, d, b) in enumerate(rows)],
-        )  # fmt: skip
+            [
+                dict(
+                    load_id=load,
+                    source_row=i + 2,
+                    account_number=a,
+                    sanction_number=s,
+                    position_date=d,
+                    current_balance=b,
+                    days_past_due="0",
+                )
+                for i, (a, s, d, b) in enumerate(rows)
+            ],
+        )  # fmt: skip  (commercial: the LMS links the account to its sanction, #120)
     sanctions = [
         SanctionIn("MST-C1", PersonIn("INDIVIDUAL", {"full_name": "Asha Kumar", "birth_date": date(1985, 8, 15),
                                                      "ownership_indicator": "INDIVIDUAL"},
                                       identifiers=[{"id_type": "PAN", "id_number": "ABCPK1234F"}],
                                       phones=[{"phone_number": "9876543210", "phone_type": "MOBILE", "priority": 1}])),
-        SanctionIn("MST/SR-K", PersonIn("ENTITY", {"full_name": "Acme Traders"}),
+        SanctionIn("MST/SR-K", PersonIn("ENTITY", {"full_name": "Acme Traders", "account_type": "TERM_LOAN"}),
                    relationships=[{"related_key": "MR1", "relationship_type": "PROMOTER_DIRECTOR", "din": "01234567",
                                    "related_type": "INDIAN_INDIVIDUAL", "full_name": "Ravi Director",
                                    "address_line_1": "1 Road", "state_code": "TAMIL_NADU", "pin_code": "600001",
@@ -222,8 +232,8 @@ def _master_data(engine: Engine) -> None:
                    securities=[{"security_value": Decimal("700.00")}],
                    cheques=[{"amount": Decimal("10.00"), "dishonour_date": date(2026, 12, 1)}]),
     ]  # fmt: skip
-    accounts = [AccountIn("MST-C1", "MST-C1", {"account_type": "PERSONAL_LOAN", "suit_filed_status": "NO_SUIT_FILED"}),
-                AccountIn("MST-K1", "MST/SR-K", {"account_type": "TERM_LOAN"})]  # fmt: skip
+    accounts = [AccountIn("MST-C1", "MST-C1", {"account_type": "PERSONAL_LOAN", "suit_filed_status": "NO_SUIT_FILED"})]
+    # commercial keeps sanctions only (the terms on the sanction); MST-K1 comes from the LMS (#120)
     apply_upload(engine, TENANT.tenant_id, load, sanctions, accounts)
 
 

@@ -6,7 +6,8 @@ returns the same per-entity SELECTs as sources.views.compile_views, so run_extra
 Selection per format (SELECTION): accounts = active accounts of active sanctions whose borrower is of the format's kind
 (INDIVIDUAL / ENTITY), with a position on D. Commercial (owner 2026-12-04, #120): the upload keeps sanctions only; the
 accounts are the LMS's for D (its position rows, lms_type COMMERCIAL), each joined to its saved sanction by the
-sanction's reference key (position sanction_number = automn.fn_ref_key of the LMS's SanctionRefNo, 1:n), and each
+sanction's reference key (position sanction_number = automn.fn_ref_key of the LMS's SanctionRefNo, or of an LMS
+upload's Sanction Number; 1:n), and each
 takes the sanction's terms (credit type, repayment frequency, branches, suit). An LMS account whose sanction was never
 uploaded is left out (unlinked_accounts lists it for the request). Keys: account_key = the account number; party_key = the sanction
 reference number for the borrower (one borrower per sanction: a commercial sanction with several accounts is one BS
@@ -115,15 +116,15 @@ def _lms_accounts(selection: Selection, submission_type: str) -> FromClause:
         select(*cols, s.c.sanction_reference_number, s.c.ownership_indicator.label("borrower_ownership"),
                *(p.c[c].label(f"pos_{c}") for c in POSITION_COLUMNS), p.c.account_number.label("account_key"))
         .select_from(p.join(s, s.c.sanction_ref_key == p.c.sanction_number))
-        .where(p.c.as_of_date == _AS_OF, p.c.lms_type == submission_type, s.c.tenant_id == _TENANT,
+        .where(p.c.as_of_date == _AS_OF, p.c.lms_type.in_((submission_type, "")), s.c.tenant_id == _TENANT,
                s.c.is_active == true(), s.c.party_kind == selection.borrower_kind)
         .subquery("a")
     )  # fmt: skip
 
 
 def unlinked_accounts(engine: Engine, tenant_id: str, submission_type: str, as_of: Any) -> list[tuple[str, str]]:
-    """The LMS's accounts on `as_of` (format's own LMS) whose sanction is not in the customer tables (never uploaded,
-    or inactive): (account number, sanction reference key), left out of the request. [] unless the format takes its
+    """The LMS's accounts on `as_of` (the format's own LMS procedure; LMS uploads serve every format, so an upload row
+    of another format's account is not listed) whose sanction is not in the customer tables (never uploaded, or inactive): (account number, sanction reference key), left out of the request. [] unless the format takes its
     accounts from the LMS."""
     selection = SELECTION.get(str(submission_type).upper())
     if selection is None or not selection.accounts_from_lms:
