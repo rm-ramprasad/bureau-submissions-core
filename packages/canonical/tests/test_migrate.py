@@ -42,6 +42,7 @@ MIGRATIONS = [
     "025_out_file_versions",
     "026_input_check_policy",
     "027_drop_mfi",
+    "028_commercial_sanction_upload",
 ]
 
 

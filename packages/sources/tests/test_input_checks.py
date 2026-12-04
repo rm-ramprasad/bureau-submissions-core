@@ -324,7 +324,7 @@ def test_account_level_fields_must_agree_across_an_accounts_rows(engine):
 REF = "301/2024-25"
 SANCTION = {
     "sanction_reference_number": REF,
-    "loan_account_no": "L1",
+    "customer_name": "SRI TRADERS",
     "credit_type_label": "Medium Term Loan",
     "repayment_frequency_label": "Monthly",
     "suit_filed_status": "00",
@@ -371,7 +371,7 @@ def test_commercial_problems(engine):
         {
             "Sanction": [
                 SANCTION,
-                {**SANCTION, "loan_account_no": "L2", "repayment_frequency_label": "Quarterly"},
+                {**SANCTION, "contact_person_name": "RAVI", "repayment_frequency_label": "Quarterly"},
                 {**SANCTION, "sanction_reference_number": "999/2020-21"},  # not in the view
                 {**SANCTION, "sanction_reference_number": "302/2024-25", "credit_type_label": None},
             ],

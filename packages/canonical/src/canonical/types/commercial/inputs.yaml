@@ -161,8 +161,7 @@ sheets:
   table: stg_commercial_sanction
   key: sanction_reference_number
   columns:
-    loan_account_no: Column2
-    customer_name: Column1
+    customer_name: Customer Name
     sanction_reference_number: Sanction Reference Number
     credit_type_label: Credit Type (Name)
     repayment_frequency_label: Repayment Frequency (Name)
@@ -179,7 +178,6 @@ sheets:
   table: stg_commercial_nesl_security
   key: sanction_reference_number
   columns:
-    loan_account_no: Loan Account no
     customer_name: Customer Name
     sanction_reference_number: Sanction Reference Number
     date_of_creation_of_security_interest: Date of creation of Security Interest

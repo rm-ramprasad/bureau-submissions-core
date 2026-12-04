@@ -432,3 +432,235 @@ LEFT JOIN automn.vw_ref_label l_freq ON l_freq.submission_type = 'COMMERCIAL' AN
 LEFT JOIN automn.vw_ref_code c_suit ON c_suit.submission_type = 'COMMERCIAL'
       AND c_suit.code_list = 'suit_filed_status' AND c_suit.code_key = UPPER(NULLIF(LTRIM(RTRIM(n.suit_filed_status)), ''));
 GO
+
+-- ================================================================ the upload at sanction level (owner 2026-12-04, #119)
+-- What the customer tables keep from one upload: customer data only, per Sanction Reference Number, without the LMS
+-- (its accounts come at request time, by the request's date). Every row is the upload's own (load_id); a reference is
+-- the upload's Sanction sheet's, written as on its first Sanction row; party_key = account_key = that reference.
+-- Read by sources.master_load (vw_commercial_sanction_<entity>), not by requests.
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_ref AS
+SELECT y.load_id, y.ref_key, CAST(y.sanction_reference_number AS VARCHAR(100)) AS sanction_reference_number,
+       y.credit_type_label, y.repayment_frequency_label, y.suit_filed_status, y.suit_reference_number,
+       y.suit_amount_in_rupees, y.date_of_suit_filing
+FROM (SELECT x.*, automn.fn_ref_key(x.sanction_reference_number) AS ref_key,
+             ROW_NUMBER() OVER (PARTITION BY x.load_id, automn.fn_ref_key(x.sanction_reference_number)
+                                ORDER BY x.source_row) AS rn
+      FROM automn.stg_commercial_sanction x
+      WHERE NULLIF(LTRIM(RTRIM(x.sanction_reference_number)), '') IS NOT NULL) y
+WHERE y.rn = 1;
+GO
+
+-- The sanction's terms (first Sanction row; branches from the first BS row): each loan account takes them.
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_terms AS
+SELECT
+    s.load_id,
+    s.sanction_reference_number,
+    COALESCE(l_type.code, NULLIF(LTRIM(RTRIM(s.credit_type_label)), '')) AS account_type,
+    COALESCE(l_freq.code, NULLIF(LTRIM(RTRIM(s.repayment_frequency_label)), '')) AS payment_frequency,
+    b.member_branch_code AS branch_code,
+    b.previous_member_branch_code AS previous_branch_code,
+    COALESCE(c_suit.code, NULLIF(LTRIM(RTRIM(s.suit_filed_status)), '')) AS suit_filed_status,
+    s.suit_reference_number AS suit_reference,
+    automn.fn_amount(s.suit_amount_in_rupees) AS suit_amount,
+    automn.fn_date(s.date_of_suit_filing) AS suit_date
+FROM automn.vw_commercial_sanction_ref s
+LEFT JOIN automn.vw_commercial_bs_first b ON b.load_id = s.load_id AND b.ref_key = s.ref_key
+LEFT JOIN automn.vw_ref_label l_type ON l_type.submission_type = 'COMMERCIAL' AND l_type.code_list = 'account_type'
+      AND l_type.label_key = UPPER(LTRIM(RTRIM(s.credit_type_label)))
+LEFT JOIN automn.vw_ref_label l_freq ON l_freq.submission_type = 'COMMERCIAL' AND l_freq.code_list = 'payment_frequency'
+      AND l_freq.label_key = UPPER(LTRIM(RTRIM(s.repayment_frequency_label)))
+LEFT JOIN automn.vw_ref_code c_suit ON c_suit.submission_type = 'COMMERCIAL'
+      AND c_suit.code_list = 'suit_filed_status' AND c_suit.code_key = UPPER(NULLIF(LTRIM(RTRIM(s.suit_filed_status)), ''));
+GO
+
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_party AS
+SELECT
+    s.load_id,
+    s.sanction_reference_number AS party_key,
+    b.borrower_name AS full_name,
+    b.borrower_short_name AS short_name,
+    COALESCE(l_const.code, NULLIF(LTRIM(RTRIM(b.borrowers_legal_constitution_label)), '')) AS legal_constitution,
+    COALESCE(l_cat.code, NULLIF(LTRIM(RTRIM(b.business_category_label)), '')) AS business_category,
+    COALESCE(l_ind.code, NULLIF(LTRIM(RTRIM(b.business_industry_type_label)), '')) AS industry_type,
+    automn.fn_date(b.date_of_incorporation) AS incorporation_date,
+    b.class_of_activity_1 AS activity_class_1,
+    b.class_of_activity_2 AS activity_class_2,
+    b.class_of_activity_3 AS activity_class_3,
+    b.sic_code AS hsn_code,
+    automn.fn_amount(b.sales_figure) AS sales_amount,
+    automn.fn_date(b.financial_year) AS sales_year,
+    automn.fn_int(b.number_of_employees) AS employee_count,
+    b.credit_rating,
+    COALESCE(l_agency.code, NULLIF(LTRIM(RTRIM(b.assessment_agency_authority)), '')) AS rating_agency,
+    automn.fn_date(b.credit_rating_as_on) AS rating_date,
+    automn.fn_date(b.credit_rating_expiry_date) AS rating_expiry_date
+FROM automn.vw_commercial_sanction_ref s
+JOIN automn.vw_commercial_bs_first b ON b.load_id = s.load_id AND b.ref_key = s.ref_key
+LEFT JOIN automn.vw_ref_label l_const ON l_const.submission_type = 'COMMERCIAL'
+      AND l_const.code_list = 'legal_constitution'
+      AND l_const.label_key = UPPER(LTRIM(RTRIM(b.borrowers_legal_constitution_label)))
+LEFT JOIN automn.vw_ref_label l_cat ON l_cat.submission_type = 'COMMERCIAL' AND l_cat.code_list = 'business_category'
+      AND l_cat.label_key = UPPER(LTRIM(RTRIM(b.business_category_label)))
+LEFT JOIN automn.vw_ref_label l_ind ON l_ind.submission_type = 'COMMERCIAL' AND l_ind.code_list = 'industry_type'
+      AND l_ind.label_key = UPPER(LTRIM(RTRIM(b.business_industry_type_label)))
+LEFT JOIN automn.vw_ref_label l_agency ON l_agency.submission_type = 'COMMERCIAL' AND l_agency.code_list = 'rating_agency'
+      AND l_agency.label_key = UPPER(LTRIM(RTRIM(b.assessment_agency_authority)));
+GO
+
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_account_holder AS
+SELECT p.load_id, p.party_key AS account_key, p.party_key
+FROM automn.vw_commercial_sanction_party p;
+GO
+
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_party_identifier AS
+SELECT s.load_id, s.sanction_reference_number AS party_key, d.id_type, d.id_number
+FROM automn.vw_commercial_sanction_ref s
+JOIN automn.vw_commercial_bs_first b ON b.load_id = s.load_id AND b.ref_key = s.ref_key
+CROSS APPLY (VALUES ('PAN', b.pan), ('CIN', b.cin), ('TIN', b.tin), ('SERVICE_TAX', b.service_tax_no),
+                    ('COMPANY_REGISTRATION', b.company_registration_number)) d(id_type, id_number)
+WHERE NULLIF(LTRIM(RTRIM(d.id_number)), '') IS NOT NULL;
+GO
+
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_party_address AS
+SELECT
+    s.load_id, s.sanction_reference_number AS party_key,
+    COALESCE(l_cat.code, NULLIF(LTRIM(RTRIM(a.borrower_office_location_type_label)), '')) AS address_category,
+    a.address_line_1, a.address_line_2, a.address_line_3,
+    a.city_town AS city, a.district,
+    COALESCE(l_state.code, NULLIF(LTRIM(RTRIM(a.state_label)), '')) AS state_code,
+    a.pin_code,
+    COALESCE(l_country.code, NULLIF(LTRIM(RTRIM(a.country_label)), '')) AS country,
+    a.source_row AS priority
+FROM automn.vw_commercial_sanction_ref s
+JOIN automn.stg_commercial_as a ON a.load_id = s.load_id AND automn.fn_ref_key(a.sanction_reference_number) = s.ref_key
+LEFT JOIN automn.vw_ref_label l_cat ON l_cat.submission_type = 'COMMERCIAL' AND l_cat.code_list = 'address_category'
+      AND l_cat.label_key = UPPER(LTRIM(RTRIM(a.borrower_office_location_type_label)))
+LEFT JOIN automn.vw_ref_label l_state ON l_state.submission_type = 'COMMERCIAL' AND l_state.code_list = 'state_code'
+      AND l_state.label_key = UPPER(LTRIM(RTRIM(a.state_label)))
+LEFT JOIN automn.vw_ref_label l_country ON l_country.submission_type = 'COMMERCIAL' AND l_country.code_list = 'country'
+      AND l_country.label_key = UPPER(LTRIM(RTRIM(a.country_label)));
+GO
+
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_party_phone AS
+SELECT s.load_id, s.sanction_reference_number AS party_key, p.phone_number, p.phone_type, p.priority
+FROM automn.vw_commercial_sanction_ref s
+JOIN automn.stg_commercial_as a ON a.load_id = s.load_id AND automn.fn_ref_key(a.sanction_reference_number) = s.ref_key
+CROSS APPLY (VALUES
+    (a.mobile_number_s, 'MOBILE', a.source_row),
+    (CASE WHEN NULLIF(LTRIM(RTRIM(a.telephone_number_s)), '') IS NOT NULL
+          THEN CONCAT_WS('-', NULLIF(LTRIM(RTRIM(a.telephone_area_code)), ''), a.telephone_number_s) END,
+     'OFFICE', a.source_row + 100000)
+) p(phone_number, phone_type, priority)
+WHERE NULLIF(LTRIM(RTRIM(p.phone_number)), '') IS NOT NULL;
+GO
+
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_relationship AS
+SELECT
+    s.load_id, s.sanction_reference_number AS party_key,
+    COALESCE(l_rel.code, NULLIF(LTRIM(RTRIM(r.relationship_label)), '')) AS relationship_type,
+    automn.fn_percent(r.percentage_of_control) AS control_percentage,
+    CONCAT('RS-', r.sanction_reference_number, '-', r.source_row) AS related_key,
+    COALESCE(l_rtype.code, NULLIF(LTRIM(RTRIM(r.related_type_label)), '')) AS related_type,
+    COALESCE(NULLIF(LTRIM(RTRIM(r.full_name)), ''), r.business_entity_name) AS full_name,
+    r.individual_name_prefix AS name_prefix,
+    COALESCE(l_cat.code, NULLIF(LTRIM(RTRIM(r.business_category)), '')) AS business_category,
+    COALESCE(l_ind.code, NULLIF(LTRIM(RTRIM(r.business_industry_type)), '')) AS industry_type,
+    COALESCE(l_gender.code, NULLIF(LTRIM(RTRIM(r.gender_label)), '')) AS gender,
+    automn.fn_date(r.date_of_birth) AS birth_date,
+    automn.fn_date(r.date_of_incorporation) AS incorporation_date,
+    r.pan, r.voter_id, r.passport_number AS passport, r.driving_licence_id AS driving_licence, r.uid AS aadhaar,
+    r.ration_card_no AS ration_card, r.company_registration_number AS company_registration, r.cin, r.din, r.tin,
+    r.service_tax_no AS service_tax,
+    r.address_line_1, r.address_line_2, r.address_line_3, r.city_town AS city, r.district,
+    COALESCE(l_state.code, NULLIF(LTRIM(RTRIM(r.state_label)), '')) AS state_code,
+    r.pin_code,
+    COALESCE(l_country.code, NULLIF(LTRIM(RTRIM(r.country_label)), '')) AS country,
+    r.mobile_number_s AS mobile, r.telephone_number_s AS telephone, r.telephone_area_code
+FROM automn.vw_commercial_sanction_ref s
+JOIN automn.stg_commercial_rs r ON r.load_id = s.load_id AND automn.fn_ref_key(r.sanction_reference_number) = s.ref_key
+LEFT JOIN automn.vw_ref_label l_rel ON l_rel.submission_type = 'COMMERCIAL' AND l_rel.code_list = 'relationship_type'
+      AND l_rel.label_key = UPPER(LTRIM(RTRIM(r.relationship_label)))
+LEFT JOIN automn.vw_ref_label l_rtype ON l_rtype.submission_type = 'COMMERCIAL' AND l_rtype.code_list = 'related_type'
+      AND l_rtype.label_key = UPPER(LTRIM(RTRIM(r.related_type_label)))
+LEFT JOIN automn.vw_ref_label l_cat ON l_cat.submission_type = 'COMMERCIAL' AND l_cat.code_list = 'business_category'
+      AND l_cat.label_key = UPPER(LTRIM(RTRIM(r.business_category)))
+LEFT JOIN automn.vw_ref_label l_ind ON l_ind.submission_type = 'COMMERCIAL' AND l_ind.code_list = 'industry_type'
+      AND l_ind.label_key = UPPER(LTRIM(RTRIM(r.business_industry_type)))
+LEFT JOIN automn.vw_ref_label l_gender ON l_gender.submission_type = 'COMMERCIAL' AND l_gender.code_list = 'gender'
+      AND l_gender.label_key = UPPER(LTRIM(RTRIM(r.gender_label)))
+LEFT JOIN automn.vw_ref_label l_state ON l_state.submission_type = 'COMMERCIAL' AND l_state.code_list = 'state_code'
+      AND l_state.label_key = UPPER(LTRIM(RTRIM(r.state_label)))
+LEFT JOIN automn.vw_ref_label l_country ON l_country.submission_type = 'COMMERCIAL' AND l_country.code_list = 'country'
+      AND l_country.label_key = UPPER(LTRIM(RTRIM(r.country_label)));
+GO
+
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_guarantor AS
+SELECT
+    s.load_id, s.sanction_reference_number AS account_key,
+    CONCAT('GS-', g.sanction_reference_number, '-', g.source_row) AS related_key,
+    COALESCE(l_rtype.code, NULLIF(LTRIM(RTRIM(g.guarantor_type_label)), '')) AS related_type,
+    COALESCE(NULLIF(LTRIM(RTRIM(g.full_name)), ''), g.guarantor_entity_name) AS full_name,
+    g.individual_name_prefix AS name_prefix,
+    COALESCE(l_cat.code, NULLIF(LTRIM(RTRIM(g.business_category_label)), '')) AS business_category,
+    COALESCE(l_ind.code, NULLIF(LTRIM(RTRIM(g.business_industry_type_label)), '')) AS industry_type,
+    COALESCE(l_gender.code, NULLIF(LTRIM(RTRIM(g.gender_label)), '')) AS gender,
+    automn.fn_date(g.date_of_birth) AS birth_date,
+    automn.fn_date(g.date_of_incorporation) AS incorporation_date,
+    g.pan, g.voter_id, g.passport_number AS passport, g.driving_licence_id AS driving_licence, g.uid AS aadhaar,
+    g.ration_card_no AS ration_card, g.company_registration_number AS company_registration, g.cin, g.din, g.tin,
+    g.service_tax_no AS service_tax,
+    g.address_line_1, g.address_line_2, g.address_line_3, g.city_town AS city, g.district,
+    COALESCE(l_state.code, NULLIF(LTRIM(RTRIM(g.state_label)), '')) AS state_code,
+    g.pin_code,
+    COALESCE(l_country.code, NULLIF(LTRIM(RTRIM(g.country_label)), '')) AS country,
+    g.mobile_number_s AS mobile, g.telephone_number_s AS telephone, g.telephone_area_code
+FROM automn.vw_commercial_sanction_ref s
+JOIN automn.stg_commercial_gs g ON g.load_id = s.load_id AND automn.fn_ref_key(g.sanction_reference_number) = s.ref_key
+LEFT JOIN automn.vw_ref_label l_rtype ON l_rtype.submission_type = 'COMMERCIAL' AND l_rtype.code_list = 'related_type'
+      AND l_rtype.label_key = UPPER(LTRIM(RTRIM(g.guarantor_type_label)))
+LEFT JOIN automn.vw_ref_label l_cat ON l_cat.submission_type = 'COMMERCIAL' AND l_cat.code_list = 'business_category'
+      AND l_cat.label_key = UPPER(LTRIM(RTRIM(g.business_category_label)))
+LEFT JOIN automn.vw_ref_label l_ind ON l_ind.submission_type = 'COMMERCIAL' AND l_ind.code_list = 'industry_type'
+      AND l_ind.label_key = UPPER(LTRIM(RTRIM(g.business_industry_type_label)))
+LEFT JOIN automn.vw_ref_label l_gender ON l_gender.submission_type = 'COMMERCIAL' AND l_gender.code_list = 'gender'
+      AND l_gender.label_key = UPPER(LTRIM(RTRIM(g.gender_label)))
+LEFT JOIN automn.vw_ref_label l_state ON l_state.submission_type = 'COMMERCIAL' AND l_state.code_list = 'state_code'
+      AND l_state.label_key = UPPER(LTRIM(RTRIM(g.state_label)))
+LEFT JOIN automn.vw_ref_label l_country ON l_country.submission_type = 'COMMERCIAL' AND l_country.code_list = 'country'
+      AND l_country.label_key = UPPER(LTRIM(RTRIM(g.country_label)));
+GO
+
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_security AS
+SELECT
+    s.load_id, s.sanction_reference_number AS account_key,
+    automn.fn_amount(x.value_of_security) AS security_value,
+    x.currency_type AS currency,
+    COALESCE(l_type.code, NULLIF(LTRIM(RTRIM(x.type_of_security_label)), '')) AS security_type,
+    COALESCE(l_class.code, NULLIF(LTRIM(RTRIM(x.security_classification_label)), '')) AS security_classification,
+    automn.fn_date(x.date_of_valuation) AS valuation_date
+FROM automn.vw_commercial_sanction_ref s
+JOIN automn.stg_commercial_ss x ON x.load_id = s.load_id AND automn.fn_ref_key(x.sanction_reference_number) = s.ref_key
+LEFT JOIN automn.vw_ref_label l_type ON l_type.submission_type = 'COMMERCIAL' AND l_type.code_list = 'security_type'
+      AND l_type.label_key = UPPER(LTRIM(RTRIM(x.type_of_security_label)))
+LEFT JOIN automn.vw_ref_label l_class ON l_class.submission_type = 'COMMERCIAL'
+      AND l_class.code_list = 'security_classification'
+      AND l_class.label_key = UPPER(LTRIM(RTRIM(x.security_classification_label)));
+GO
+
+CREATE OR ALTER VIEW automn.vw_commercial_sanction_cheque_dishonour AS
+SELECT
+    s.load_id, s.sanction_reference_number AS account_key,
+    automn.fn_date(c.date_of_dishonour) AS dishonour_date,
+    automn.fn_amount(c.amount) AS amount,
+    c.instrument_cheque_number AS instrument_number,
+    automn.fn_int(c.number_of_times_dishonoured) AS dishonour_count,
+    automn.fn_date(c.cheque_issue_date) AS cheque_issue_date,
+    COALESCE(l_reason.code, NULLIF(LTRIM(RTRIM(c.reason_for_dishonour)), '')) AS reason
+FROM automn.vw_commercial_sanction_ref s
+JOIN automn.stg_commercial_cd c ON c.load_id = s.load_id AND automn.fn_ref_key(c.sanction_reference_number) = s.ref_key
+LEFT JOIN automn.vw_ref_label l_reason ON l_reason.submission_type = 'COMMERCIAL'
+      AND l_reason.code_list = 'dishonour_reason'
+      AND l_reason.label_key = UPPER(LTRIM(RTRIM(c.reason_for_dishonour)))
+WHERE COALESCE(c.date_of_dishonour, c.amount, c.instrument_cheque_number, c.number_of_times_dishonoured,
+               c.cheque_issue_date, c.reason_for_dishonour) IS NOT NULL;
+GO

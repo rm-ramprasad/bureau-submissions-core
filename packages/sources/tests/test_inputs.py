@@ -102,7 +102,10 @@ def test_packaged_layouts():
     assert [s.sheet for s in commercial.sheets] == ["BS", "AS", "RS", "GS", "SS", "Sanction", "NeSL_Security", "CD"]
     assert all(s.key == "sanction_reference_number" for s in commercial.sheets)  # every sheet links by reference
     sanction = next(s for s in commercial.sheets if s.sheet == "Sanction")
-    assert {"sanction_reference_number", "loan_account_no", "credit_type_label"} <= set(sanction.columns)
+    assert {"sanction_reference_number", "customer_name", "credit_type_label"} <= set(sanction.columns)
+    # no account numbers in the workbook: every sheet is per sanction (owner 2026-12-04)
+    assert not any("loan_account_no" in s.columns for s in commercial.sheets)
+    assert sanction.columns["customer_name"] == "Customer Name"
     assert set(STAGING_TABLES) == {"CONSUMER", "COMMERCIAL", "MFI"}
     mfi = load_spec("MFI")  # provisional (ADR 0003 step 6): Loans by account, Groups by group
     assert [(s.sheet, s.key) for s in mfi.sheets] == [("Loans", "account_number"), ("Groups", "group_id")]
@@ -152,7 +155,7 @@ def test_commercial_sheets_load_into_their_tables(engine):
             "Sanction": [
                 {
                     "sanction_reference_number": "24/2023-24",
-                    "loan_account_no": "000110410000080",
+                    "customer_name": "SRI TRADERS",
                     "date_of_last_acknowledgement": datetime(2023, 3, 30),
                 }
             ],
@@ -321,8 +324,10 @@ def test_retention_purges_staged_rows_and_keeps_the_header(engine):
         (
             "COMMERCIAL",
             "Commercial_Submissions_Workbook_Staging.xlsx",
-            {"BS": 187, "AS": 240, "RS": 198, "GS": 409, "SS": 202, "Sanction": 237, "NeSL_Security": 223, "CD": 0},
-        ),  # BS and RS each repeat one row exactly
+            {"BS": 187, "AS": 240, "RS": 198, "GS": 409, "SS": 202, "Sanction": 207, "NeSL_Security": 208, "CD": 0},
+        ),  # BS and RS each repeat one row exactly; without account numbers (owner 2026-12-04) a sanction's rows for
+        # its several loans are exact repeats, loaded once. The template's Sanction "Column1" header must read
+        # "Customer Name".
     ],
 )
 def test_sample_templates_load(engine, submission_type, file, expected):

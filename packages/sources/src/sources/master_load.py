@@ -7,17 +7,20 @@ related parties, securities, cheque dishonours). entities_to_master groups them 
 - consumer: the sanction reference number is the account number (rarfincare's consumer data has no sanction number).
   The account's holders in workbook order: the first that is not a guarantor is the borrower (on the sanction), the
   others are holders (GUARANTOR or CO_BORROWER).
-- commercial: each loan account belongs to a sanction (automn.vw_commercial_account_ref: account -> Sanction Reference
-  Number). One borrower per sanction (BS), with its IDs, phones, addresses (AS), guarantors (GS), related parties (RS),
-  securities (SS) and cheque dishonours (CD): the rows of all its accounts, each once (the views repeat a sanction's
-  rows on every account).
-- loan accounts: automn.vw_<type>_account_static, no date: the workbook's fields (owner 2026-11-12). The LMS's
-  fields (dates, amounts, tenure, figures) are read at request time, by the request's as-of date (L2b).
+- commercial (owner 2026-12-04, #119): the upload is customer data at sanction level only, with no LMS and no account
+  numbers: automn.vw_commercial_sanction_<entity> give one borrower per Sanction Reference Number (BS) with its IDs,
+  phones, addresses (AS), guarantors (GS), related parties (RS), securities (SS), cheque dishonours (CD), and
+  vw_commercial_sanction_terms the sanction's terms (credit type, repayment frequency, branches, suit), kept on the
+  sanction. Its loan accounts come from the LMS at request time (1:n). Where those views are not installed yet, the
+  upload is read as before (accounts through automn.vw_commercial_account_ref), until #120.
+- loan accounts (consumer): automn.vw_<type>_account_static, no date: the workbook's fields (owner 2026-11-12). The
+  LMS's fields (dates, amounts, tenure, figures) are read at request time, by the request's as-of date (L2b).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -42,6 +45,10 @@ from sources.views import bind_params, compile_views
 
 Rows = Mapping[str, Iterable[Mapping[str, Any]]]
 ACCOUNT_REF_VIEW = "vw_commercial_account_ref"  # commercial: account -> sanction reference number, per upload
+SANCTION_VIEWS = "COMMERCIAL_SANCTION"  # commercial upload at sanction level: automn.vw_commercial_sanction_<entity>
+TERMS_VIEW = "vw_commercial_sanction_terms"  # ... and each sanction's terms
+TERM_FIELDS = ("account_type", "payment_frequency", "branch_code", "previous_branch_code", "suit_filed_status",
+               "suit_reference", "suit_amount", "suit_date")  # fmt: skip
 LISTS = {"identifiers": "party_identifier", "phones": "party_phone", "emails": "party_email",
          "addresses": "party_address"}  # fmt: skip
 
@@ -63,10 +70,14 @@ def _row_no(party_key: str) -> int:
 
 
 def entities_to_master(
-    entities: Rows, submission_type: str, account_refs: Mapping[str, str] | None = None
+    entities: Rows,
+    submission_type: str,
+    account_refs: Mapping[str, str] | None = None,
+    terms: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[list[SanctionIn], list[AccountIn]]:
     """Snapshot-shaped rows (one upload) -> sanctions and accounts. account_refs: account -> sanction reference
-    number (commercial; consumer uses the account number)."""
+    number (commercial; consumer uses the account number; commercial at sanction level: each key is the reference).
+    terms: sanction reference number -> its terms (TERM_FIELDS), kept on the sanction."""
     e = {k: [typed(k, r) for r in v] for k, v in entities.items()}
     commercial = str(submission_type).upper() == "COMMERCIAL"
     refs = dict(account_refs or {})
@@ -116,9 +127,12 @@ def entities_to_master(
             for h in hs if h is not borrower
         ]  # fmt: skip
         b_key = str(borrower["party_key"])
+        b = person(b_key, "BORROWER", borrower.get("ownership_indicator"), kind)
+        if terms and ref in terms:
+            b = replace(b, values={**b.values, **_pick(terms[ref], TERM_FIELDS)})
         sanctions.append(SanctionIn(
             ref,
-            person(b_key, "BORROWER", borrower.get("ownership_indicator"), kind),
+            b,
             others,
             guarantors=of_sanction(guarantors, ref, "guarantors"),
             relationships=[_pick(r, SANCTION_LIST_FIELDS["relationships"]) for r in relationships.get(b_key, [])],
@@ -142,9 +156,11 @@ def rows_from_views(
     *,
     skip: tuple[str, ...] = (),
     only: tuple[str, ...] = (),
+    required: tuple[str, ...] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """One upload as the type's source views give it (no exclusions or overrides: the master holds the source)."""
-    compiled = compile_views(source_engine, submission_type, dated=as_of_date is not None)
+    kwargs = {} if required is None else {"required": required}
+    compiled = compile_views(source_engine, submission_type, dated=as_of_date is not None, **kwargs)
     out: dict[str, list[dict[str, Any]]] = {}
     with source_engine.connect() as conn:
         for entity, sql in compiled.sql.items():
@@ -176,7 +192,11 @@ def master_inputs(
     """One upload as the customer tables take it (owner 2026-11-12: no date at upload): borrowers, holders and lists
     from the type's source views (they have no date), accounts and their workbook fields from the static view. The
     LMS's fields are read at request time, by the request's as-of date. as_of_date: only where a client has no static
-    view yet (then the account view is read for that date)."""
+    view yet (then the account view is read for that date). Commercial: at sanction level, no accounts (#119)."""
+    from sources.views import has_view
+
+    if str(submission_type).upper() == "COMMERCIAL" and has_view(source_engine, TERMS_VIEW):
+        return sanction_inputs(source_engine, load_id), []
     rows = rows_from_views(source_engine, submission_type, as_of_date, load_id, skip=("account",))
     static = static_accounts(source_engine, submission_type, load_id)
     if static is not None:
@@ -186,6 +206,21 @@ def master_inputs(
             "account"
         ]
     return entities_to_master(rows, submission_type, account_refs(source_engine, submission_type, load_id))
+
+
+def sanction_inputs(source_engine: Engine, load_id: int) -> list[SanctionIn]:
+    """A commercial upload's sanctions with their borrowers, lists and terms, from the sanction-level views: customer
+    data only, no LMS and no accounts (owner 2026-12-04)."""
+    rows = rows_from_views(source_engine, SANCTION_VIEWS, None, load_id, required=("party", "account_holder"))
+    sql = f"SELECT * FROM {SCHEMA}.{TERMS_VIEW} WHERE load_id = :l"  # noqa: S608 (names from code, value bound)
+    with source_engine.connect() as conn:
+        terms = {
+            str(r.sanction_reference_number): typed("account", dict(r._mapping))
+            for r in conn.execute(text(sql), {"l": load_id})
+        }
+    keys = {str(r["account_key"]) for r in rows.get("account_holder", [])}
+    sanctions, _ = entities_to_master(rows, "COMMERCIAL", {k: k for k in keys}, terms)
+    return sanctions
 
 
 def account_refs(source_engine: Engine, submission_type: str, load_id: int) -> dict[str, str]:
