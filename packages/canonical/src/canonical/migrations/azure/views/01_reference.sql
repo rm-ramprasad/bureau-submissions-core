@@ -4,10 +4,11 @@
 -- They replace the functions fn_label_value / fn_code_value with joins, which every database runs the same way
 -- (tools/build_views.py generates the Postgres and MySQL copies). The views join them as
 --     LEFT JOIN automn.vw_ref_label x ON x.submission_type = '<TYPE>' AND x.code_list = '<list>'
---                                    AND x.label_key = UPPER(LTRIM(RTRIM(<column>)))
--- and report COALESCE(x.code, NULLIF(LTRIM(RTRIM(<column>)), '')): an unknown value is passed on as it is, so
--- validation reports it instead of losing it; empty -> NULL. Keys are upper case and trimmed, so the match ignores
--- case and outer spaces on every database (as Azure SQL's default collation did). is_active is compared as
+--                                    AND x.label_key = UPPER(<column>)
+-- and report COALESCE(x.code, <column>): an unknown value is passed on as it is, so validation reports it instead of
+-- losing it. Keys are upper case and trimmed, so the match ignores case on every database (as Azure SQL's default
+-- collation did). Staging columns need no trimming: the upload stores them trimmed, blanks as NULL (cell_text,
+-- 2026-12-04); a column from elsewhere (the LMS) still needs NULLIF(LTRIM(RTRIM(<column>)), ''). is_active is compared as
 -- CAST(... AS INT): a BIT on SQL Server, a boolean on Postgres, a TINYINT on MySQL.
 
 -- A workbook label ("Male", "Tamil Nadu") -> its canonical value: active rows only; where two values share a label,
