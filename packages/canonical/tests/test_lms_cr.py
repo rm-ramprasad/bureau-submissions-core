@@ -127,6 +127,54 @@ def test_the_procedure_call_per_database():
     )
 
 
+@pytest.mark.parametrize(
+    ("as_of", "close"),
+    [
+        (date(2026, 11, 30), date(2026, 11, 1)),
+        (date(2028, 2, 29), date(2028, 2, 1)),
+        (date(2026, 12, 31), date(2026, 12, 1)),
+    ],
+)
+def test_nesl_closes_on_the_first_day_of_the_month(as_of, close):
+    assert lms_cr.close_date(SOURCES["NESL_COMMERCIAL"], as_of) == close
+
+
+@pytest.mark.parametrize("as_of", [date(2026, 11, 9), date(2026, 11, 16), date(2026, 11, 23), date(2026, 11, 29)])
+def test_nesl_is_fetched_for_month_ends_only(engine, as_of):  # noqa: F811
+    with pytest.raises(CrFetchError, match="not a month-end"):
+        fetch_cr(engine, engine, "NESL_COMMERCIAL", as_of)
+
+
+def test_the_nesl_procedure_takes_no_previous_date():
+    from types import SimpleNamespace
+
+    source = SOURCES["NESL_COMMERCIAL"]
+    sql = lms_cr._call_sql(SimpleNamespace(dialect=SimpleNamespace(name="mssql")), source.procedure, source.arguments)  # type: ignore[arg-type]
+    assert sql == "SET NOCOUNT ON; EXEC dbo.usp_GetNeSLSubmissionCR @TransactionDate = :t, @CloseDate = :c"
+
+
+def test_the_nesl_procedure_gets_the_month_end_and_the_first_day(engine, monkeypatch):  # noqa: F811
+    seen = {}
+
+    def proc(_engine, source, as_of, previous):
+        seen.update(as_of=as_of, previous=previous)
+        return [{c: None for c in source.columns} | {"AccountNumber": "N1", "TransactionDate": as_of}]
+
+    monkeypatch.setattr(lms_cr, "run_procedure", proc)
+    result = fetch_cr(engine, engine, "NESL_COMMERCIAL", date(2026, 11, 30), by="maker")
+    assert seen == {"as_of": date(2026, 11, 30), "previous": date(2026, 11, 1)}
+    assert (result.rows, result.previous_date) == (1, date(2026, 11, 1))
+    with engine.connect() as conn:
+        saved = conn.execute(select(lms_cr.lms_cr_nesl_commercial.c.AccountNumber)).scalars().all()
+    assert saved == ["N1"]
+
+
+def test_a_nesl_result_without_a_needed_column_is_refused():
+    row = {c: None for c in SOURCES["NESL_COMMERCIAL"].columns if c != "RBIODDays"}
+    with pytest.raises(CrFetchError, match="RBIODDays"):
+        _match([row], SOURCES["NESL_COMMERCIAL"])
+
+
 def test_the_ci_stand_ins_have_the_procedure_columns():
     from canonical.testing_db import STUBS
 

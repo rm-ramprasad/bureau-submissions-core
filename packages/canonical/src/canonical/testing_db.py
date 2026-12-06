@@ -52,8 +52,8 @@ def create_lms_procedures(engine: Engine) -> None:
         for kind, source in SOURCES.items():
             stand_in, date_col = STAND_INS[kind], _name(engine, source.date_column)
             conn.exec_driver_sql(
-                f"CREATE OR ALTER PROCEDURE {source.procedure} @TransactionDate DATE, "  # noqa: S608  (fixed names)
-                "@PreviousTransactionDate DATE, @CloseDate DATE AS "
+                f"CREATE OR ALTER PROCEDURE {source.procedure} "  # noqa: S608  (fixed names)
+                f"{', '.join(f'@{a} DATE' for a in source.arguments)} AS "
                 f"SELECT *, CAST('stand-in' AS NVARCHAR(400)) AS SelectionReason FROM wip.{stand_in} "
                 f"WHERE {date_col} = @TransactionDate"
             )

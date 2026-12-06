@@ -135,6 +135,64 @@ COMMERCIAL_COLUMNS: dict[str, TypeEngine[Any]] = {
     "SelectionReason": V(100),  # 29 in the LMS today: room to grow
 }
 
+# NeSL Commercial (owner 2026-12-06): dbo.usp_GetNeSLSubmissionCR @TransactionDate, @CloseDate, its result set as the
+# owner's database describes it (2026-12-06), every column kept with its LMS type: the NeSL file reads the loan details
+# from here (step 4).
+NESL_COMMERCIAL_COLUMNS: dict[str, TypeEngine[Any]] = {
+    "TransactionDate": D,
+    "TransactionDateFormatted": NV,
+    "SourceCustomerID": V(40),
+    "CustomerID": V(20),
+    "AccountNumber": V(20),
+    "CustomerName": V(255),
+    "Email": V(255),
+    "PhoneNo": V(255),
+    "oldaccno": V(1),
+    "loc": V(7),
+    "bu": V(15),
+    "rmemail": V(1),
+    "sanctiondate": D,
+    "SanctionDateFormatted": NV,
+    "disbursementdate": D,
+    "DisbursementDateFormatted": NV,
+    "sanctionrefno": V(255),
+    "SanctionCurrency": V(3),
+    "SanctionLimit": DEC(18, 2),
+    "DrawingPower": V(1),
+    "NatureOfCredit": V(9),
+    "ProductName": V(255),
+    "FundType": V(6),
+    "security": V(255),
+    "tenure": INT,
+    "MaturityDate": D,
+    "MaturityDateFormatted": NV,
+    "EMI": DEC(18, 2),
+    "AUM": DEC(18, 2),
+    "InterestRate": DEC(18, 2),
+    "LendingArrangement": V(3),
+    "LoanCurrency": V(3),
+    "NetPayoffAmount": DEC(18, 2),
+    "TotalInterestDue": DEC(18, 2),
+    "TotalOverDue": DEC(18, 2),
+    "BookedDelayedPaymentCharges": DEC(18, 2),
+    "RBIODDays": INT,
+    "assetclass": V(4),
+    "SMACategory": V(1),
+    "IsAccountClosed": V(3),
+    "RemarksPartA": V(1),
+    "EnterpriseType": V(255),
+    "Size": V(255),
+    "LastPaymentDate": D,
+    "LastPaymentDateFormatted": NV,
+    "NPAMarkingDate": D,
+    "NPAMarkingDateFormatted": NV,
+    "LastRepaidAmount": DEC(19, 2),
+    "AcClosedDate": D,
+    "AcClosedDateFormatted": NV,
+    "RepaymentFrequency": V(7),
+    "IndustryType": V(1),
+}
+
 
 def _column(name: str, type_: TypeEngine[Any]) -> Column[Any]:
     # Names without spaces are left unquoted, as the generated views write them (Postgres folds them to lower case);
@@ -149,6 +207,10 @@ class CrSource:
     table: Table
     date_column: str
     columns: dict[str, TypeEngine[Any]]
+    # the procedure's date arguments, in order; NeSL takes no @PreviousTransactionDate
+    arguments: tuple[str, ...] = ("TransactionDate", "PreviousTransactionDate", "CloseDate")
+    # NeSL (owner 2026-12-06): month-end only, @CloseDate = the first day of that month
+    month_start_close: bool = False
 
 
 lms_cr_consumer = Table(
@@ -163,6 +225,13 @@ lms_cr_commercial = Table(
     metadata,
     *(_column(c, t) for c, t in COMMERCIAL_COLUMNS.items()),
     Index("ix_lms_cr_commercial_date", "transactiondate", "AccountNumber"),
+)
+
+lms_cr_nesl_commercial = Table(
+    "lms_cr_nesl_commercial",
+    metadata,
+    *(_column(c, t) for c, t in NESL_COMMERCIAL_COLUMNS.items()),
+    Index("ix_lms_cr_nesl_commercial_date", "TransactionDate", "AccountNumber"),
 )
 
 _PK = BigInteger().with_variant(Integer(), "sqlite")
@@ -188,11 +257,24 @@ SOURCES: dict[str, CrSource] = {
     "COMMERCIAL": CrSource(
         "COMMERCIAL", "dbo.usp_GetCommercialSubmissionCR", lms_cr_commercial, "transactiondate", COMMERCIAL_COLUMNS
     ),
+    "NESL_COMMERCIAL": CrSource(
+        "NESL_COMMERCIAL",
+        "dbo.usp_GetNeSLSubmissionCR",
+        lms_cr_nesl_commercial,
+        "TransactionDate",
+        NESL_COMMERCIAL_COLUMNS,
+        arguments=("TransactionDate", "CloseDate"),
+        month_start_close=True,
+    ),
 }
 
 
 # The old LMS views' names: the SQLite unit tests keep their stand-in tables under them (schema wip).
-STAND_INS = {"CONSUMER": "VwConsumerSubmissionAccountSegment", "COMMERCIAL": "VwCommercialSubmissionCR"}
+STAND_INS = {
+    "CONSUMER": "VwConsumerSubmissionAccountSegment",
+    "COMMERCIAL": "VwCommercialSubmissionCR",
+    "NESL_COMMERCIAL": "VwNeSLSubmissionCR",  # no such view in the LMS: the test stand-in only
+}
 
 
 class CrFetchError(Exception):
@@ -218,11 +300,25 @@ def previous_cycle_date(as_of: date) -> date:
     )
 
 
-def _call_sql(engine: Engine, procedure: str) -> str:
+def close_date(source: CrSource, as_of: date) -> date:
+    """The date the procedure gets as @CloseDate (and @PreviousTransactionDate): the previous reporting date, or for
+    NeSL (owner 2026-12-06: month-end only) the first day of the as-of month."""
+    if not source.month_start_close:
+        return previous_cycle_date(as_of)
+    if as_of != _month_end(as_of):
+        raise CrFetchError(f"{as_of:%d-%m-%Y} is not a month-end: NeSL figures are fetched for the last day of a month")
+    return as_of.replace(day=1)
+
+
+_PARAMS = {"TransactionDate": "t", "PreviousTransactionDate": "p", "CloseDate": "c"}
+
+
+def _call_sql(engine: Engine, procedure: str, arguments: tuple[str, ...] = tuple(_PARAMS)) -> str:
     if engine.dialect.name != "mssql":
         raise ValueError(f"LMS procedures run on SQL Server only, not {engine.dialect.name}")
+    args = ", ".join(f"@{a} = :{_PARAMS[a]}" for a in arguments)
     # NOCOUNT: a procedure that fills temp tables first would otherwise hand back row counts before its rows
-    return f"SET NOCOUNT ON; EXEC {procedure} @TransactionDate = :t, @PreviousTransactionDate = :p, @CloseDate = :c"
+    return f"SET NOCOUNT ON; EXEC {procedure} {args}"
 
 
 def run_procedure(engine: Engine, source: CrSource, as_of: date, previous: date) -> list[dict[str, Any]]:
@@ -232,7 +328,8 @@ def run_procedure(engine: Engine, source: CrSource, as_of: date, previous: date)
         sql = f"SELECT * FROM wip.{stand_in} WHERE {source.date_column} = :t"  # noqa: S608  (fixed names)
         params: dict[str, Any] = {"t": as_of}
     else:
-        sql, params = _call_sql(engine, source.procedure), {"t": as_of, "p": previous, "c": previous}
+        sql = _call_sql(engine, source.procedure, source.arguments)
+        params = {_PARAMS[a]: (as_of if a == "TransactionDate" else previous) for a in source.arguments}
     with engine.connect() as conn:
         result = conn.execute(text(sql), params)
         return [dict(r._mapping) for r in result]
@@ -281,11 +378,11 @@ def fetch_cr(
 ) -> FetchResult | None:
     """Run the type's LMS procedure for `as_of` on `source_engine` and save its rows there, beside the source views
     (replacing the date's earlier set); the attempt is logged in `app_engine`. On Azure both are the same database.
-    None for a type without a procedure (MFI, NeSL). Raises CrFetchError with a message for the screen."""
+    None for a type without a procedure (MFI). Raises CrFetchError with a message for the screen."""
     source = SOURCES.get(str(submission_type).upper())
     if source is None:
         return None
-    previous = previous_cycle_date(as_of)
+    previous = close_date(source, as_of)
 
     def log(outcome: str, count: int | None, message: str | None) -> None:
         with app_engine.begin() as conn:
@@ -345,7 +442,7 @@ def compare_with_view(engine: Engine, submission_type: str, as_of: date, *, exam
     """Before switching over (owner 2026-11-16): the procedure's rows for a date vs the old LMS view's (wip.*), column
     by column, by account (commercial: account + sanction reference). Saves nothing."""
     source = SOURCES[str(submission_type).upper()]
-    previous = previous_cycle_date(as_of)
+    previous = close_date(source, as_of)
     proc = _match(run_procedure(engine, source, as_of, previous), source)
     view_sql = f"SELECT * FROM wip.{STAND_INS[source.submission_type]} WHERE {source.date_column} = :t"  # noqa: S608
     with engine.connect() as conn:
