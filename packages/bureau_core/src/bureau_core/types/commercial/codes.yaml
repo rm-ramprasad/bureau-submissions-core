@@ -197,6 +197,7 @@ translations:
     STATUTORY_BODY: "20"
     PROPRIETORSHIP: "30"
     PARTNERSHIP: "40"
+    LLP: "40"                      # owner 2026-12-06: no LLP code in the CIC spec; reported as partnership
     TRUST: "50"
     HUF: "55"
     COOPERATIVE_SOCIETY: "60"

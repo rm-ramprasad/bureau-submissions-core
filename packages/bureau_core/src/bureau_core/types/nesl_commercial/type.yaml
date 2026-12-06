@@ -1,0 +1,8 @@
+# Planned type (owner 2026-11-06: keep upcoming submissions visible to clients). Shown greyed out ("coming soon") on
+# the pages; cannot be run. NeSL Commercial (owner 2026-12-06): NeSL Form C v2.5 from the commercial sanctions marked
+# NeSL. Its code lists (codes.yaml) are seeded already (step 3a); the file builder (step 4) completes this descriptor
+# (see consumer/type.yaml) and removes `planned`.
+submission_type: NESL_COMMERCIAL
+label: NeSL Commercial
+order: 30
+planned: true

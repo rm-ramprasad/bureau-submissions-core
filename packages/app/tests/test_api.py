@@ -70,7 +70,12 @@ def test_meta_lists_choices(api):
     status, meta = api.get("/meta")
     assert status == 200 and {t["tenant_id"] for t in meta["tenants"]} == {"nbfc_001", "nbfc_002"}
     types = {t["value"]: t["enabled"] for t in meta["submission_types"]}
-    assert types == {"CONSUMER": True, "COMMERCIAL": True, "MFI": True, "NESL": False}  # NeSL: planned
+    assert types == {
+        "CONSUMER": True,
+        "COMMERCIAL": True,
+        "MFI": True,
+        "NESL_COMMERCIAL": False,
+    }  # NeSL Commercial: planned
     assert {o["value"] for o in meta["override_fields"]} >= {"days_past_due", "settlement_amount"}
     dates = [d["value"] for d in meta["as_of_dates"]]
     assert meta["default_as_of"] == dates[0] and dates == sorted(dates, reverse=True)
@@ -128,7 +133,7 @@ def test_user_header_is_recorded_without_sign_in(api, requests_repo):
         (dict(as_of_date="2099-01-01"), "future"),
         (dict(as_of_date="2026-09-10"), "reporting date"),
         (dict(as_of_date="not-a-date"), "YYYY-MM-DD"),
-        (dict(submission_types=["NESL"]), "Not set up for this NBFC"),
+        (dict(submission_types=["NESL_COMMERCIAL"]), "Not set up for this NBFC"),
         (dict(submission_types=[]), "at least one submission type"),
     ],
 )

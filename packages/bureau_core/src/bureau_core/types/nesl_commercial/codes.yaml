@@ -1,0 +1,60 @@
+# NeSL Form C v2.5 (owner 2026-12-06): canonical value -> NeSL code, per canonical code list. Codes: the spec's
+# "Revised LOV" sheet (T1 legal constitution, T2 MSME sub-type, T7 security type) and the owner's NeSL Reference File
+# (debt sub-type). Seeded into ref_code_translation under NESL_COMMERCIAL (never COMMERCIAL: the regular bureau file).
+# The workbook labels of the NeSL-only lists (nesl_debt_subtype, nesl_security_type) are filled by
+# migrations/azure/manual/nesl_commercial_labels.sql; the shared lists come translated from the customer tables.
+# Not coded here (written as the workbook has them): charge type, asset type, security category. The industry
+# category (T3) and asset classification / SMA (T5 / T6) come coded from the LMS procedure.
+
+submission_type: NESL_COMMERCIAL
+
+translations:
+  legal_constitution:              # T1 (owner 2026-12-06: LLP reported as LLP)
+    PUBLIC_LIMITED: "PUBL"
+    PRIVATE_LIMITED: "PVTL"
+    LLP: "LLP"
+    PROPRIETORSHIP: "PROP"
+    PARTNERSHIP: "PART"
+    STATUTORY_BODY: "STAT"
+    TRUST: "TRST"
+    HUF: "HUF"
+    COOPERATIVE_SOCIETY: "SOCT"
+    ASSOCIATION_OF_PERSONS: "AOP"
+    GOVERNMENT: "GOVT"
+    SELF_HELP_GROUP: "SHG"
+  business_category:               # T2 MSME sub-type (MSME flag Y for these)
+    MICRO: "MICR"
+    SMALL: "SMAL"
+    MEDIUM: "MEDM"
+  nesl_debt_subtype:               # Debt (credit) sub-type - Commercial
+    CCOD: "CCOD"
+    DLON: "DLON"
+    TLON: "TLON"
+    IBIL: "IBIL"
+    PACK: "PACK"
+    EBIL: "EBIL"
+    BDIS: "BDIS"
+    LC: "LC"
+    GRNT: "GRNT"
+    COBL: "COBL"
+    FCNT: "FCNT"
+    INDR: "INDR"
+    ODRV: "ODRV"
+    FLSE: "FLSE"
+    FCTR: "FCTR"
+    DBBO: "DBBO"
+    CP: "CP"
+    PUBD: "PUBD"
+    REAL: "REAL"
+  nesl_security_type:              # T7
+    CSBL: "CSBL"
+    EQBO: "EQBO"
+    INVN: "INVN"
+    ACRL: "ACRL"
+    OTCA: "OTCA"
+    PLME: "PLME"
+    LNDB: "LNDB"
+    OTFA: "OTFA"
+    OTHA: "OTHA"
+    AGCA: "AGCA"
+    AGFA: "AGFA"

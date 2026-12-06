@@ -358,6 +358,7 @@ code_lists:
       STATUTORY_BODY: Business Entity Created by Statute
       PROPRIETORSHIP: Proprietorship
       PARTNERSHIP: Partnership
+      LLP: Limited Liability Partnership   # owner 2026-12-06: NeSL reports it apart; the commercial file as 40
       TRUST: Trust
       HUF: Hindu Undivided Family
       COOPERATIVE_SOCIETY: Co-operative Society
@@ -365,6 +366,44 @@ code_lists:
       GOVERNMENT: Government
       SELF_HELP_GROUP: Self Help Group
       INDIVIDUAL: Individual
+
+  nesl_debt_subtype:
+    description: NeSL debt (credit) sub-type - commercial (Form C v2.5, the code is the value)
+    codes:
+      CCOD: Cash credit/Overdraft
+      DLON: Demand loan
+      TLON: Term loans
+      IBIL: Inland bills
+      PACK: Packing credit
+      EBIL: Export bills
+      BDIS: Bills discounted
+      LC: Letter of credit
+      GRNT: Guarantees
+      COBL: Co-acceptance of bills
+      FCNT: Foreign exchange contracts
+      INDR: Interest rate derivatives
+      ODRV: Other Derivatives
+      FLSE: Financial Leasing
+      FCTR: Factoring with Recourse
+      DBBO: Debentures/ Bonds
+      CP: Commercial papers
+      PUBD: Public Deposits
+      REAL: Real Estate Allottee (u/s 5(8)(f))
+
+  nesl_security_type:
+    description: NeSL security type (Form C v2.5 T7, the code is the value)
+    codes:
+      CSBL: Cash/Bullion/Bank Deposits
+      EQBO: Shares/ Bonds/ Securities
+      INVN: Inventory (Raw Material, WIP and Finished Goods)
+      ACRL: Accounts Receivable
+      OTCA: Other Current Assets
+      PLME: Plant & Machinery and Equipment
+      LNDB: Land & Buildings
+      OTFA: Other Fixed Assets
+      OTHA: Other Assets
+      AGCA: Aggregate of all Current Assets
+      AGFA: Aggregate of all Fixed Assets
 
   business_category:
     description: Business category (size)

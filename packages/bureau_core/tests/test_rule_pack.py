@@ -67,7 +67,7 @@ def test_pack_loads_with_generated_rules():
 
 def test_no_builtin_pack_for_other_types():
     with pytest.raises(ValueError, match="not a valid SubmissionType"):  # no type folder (step 5: the registry)
-        builtin_rules("NESL")
+        builtin_rules("NESL_COMMERCIAL")
 
 
 def test_pack_loads_with_its_own_prefix_and_cascade():
