@@ -6,7 +6,7 @@ const ENTITY_LABELS = { dm_sanction: "Sanction", dm_sanction_account: "Loan acco
                         dm_sanction_identifier: "IDs", dm_sanction_phone: "Phones", dm_sanction_email: "Emails",
                         dm_sanction_address: "Addresses", dm_sanction_guarantor: "Guarantors",
                         dm_sanction_relationship: "Related parties", dm_sanction_security: "Security",
-                        dm_sanction_cheque: "Dishonoured cheques" };
+                        dm_sanction_cheque: "Dishonoured cheques", dm_sanction_nesl_security: "NeSL securities" };
 const BOOKKEEPING = new Set(["is_active", "first_load_id", "last_load_id", "updated_at", "account_id", "seq",
                              "holder_seq", "party_kind", "load_id", "sanction_id", "sanction_ref_key"]);
 const HOLDER_LISTS = new Set(["identifiers", "phones", "emails", "addresses"]);

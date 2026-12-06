@@ -14,6 +14,11 @@ tabs:
     suit_reference: Suit Reference Number
     suit_amount: 'Suit Amount in Rupees '
     suit_date: Date Of Suit Filing
+    nesl_indicator: Nesl Indicator
+    contact_person_name: Contact Person Name
+    creditor_rm_email: Creditor RM Email
+    nesl_debt_subtype: {header: NeSL Debt subtype, code_list: nesl_debt_subtype}
+    last_acknowledgement_date: Date of Last Acknowledgement
 - title: Borrower (BS)
   sheet: BS
   fields:
@@ -172,3 +177,21 @@ tabs:
       dishonour_count: Number of times dishonoured
       cheque_issue_date: Cheque Issue Date
       reason: {header: Reason for Dishonour, code_list: dishonour_reason}
+- title: NeSL Security
+  sheet: NeSL_Security
+  tables:
+  - list: nesl_securities
+    title: NeSL securities
+    columns:
+      charge_created_date: Date of creation of Security Interest
+      charge_type: {header: NeSL Type of Charge created, code_list: nesl_charge_type}
+      asset_type: {header: NeSL Asset type, code_list: nesl_asset_type}
+      security_type: {header: NeSL Security type, code_list: nesl_security_type}
+      security_category: {header: NeSL Security Category, code_list: nesl_security_category}
+      asset_id: Asset ID
+      description: 'Description of security '
+      security_value: Value of security
+      valuation_date: 'Date of valuation '
+      roc_charge_id: ROC Charge ID
+      cersai_id: CERSAI Security Interest ID
+      remarks: Part-B Remarks

@@ -8,7 +8,8 @@ const UPLOAD_STAGES = { RECEIVED: "Waiting to start", LOADING: "Loading the shee
 const ENTITY_LABELS = { dm_sanction: "Customer", dm_sanction_account: "Loan account", dm_sanction_holder: "Holders",
   dm_sanction_identifier: "IDs", dm_sanction_phone: "Phones", dm_sanction_email: "E-mails",
   dm_sanction_address: "Addresses", dm_sanction_guarantor: "Guarantors", dm_sanction_relationship: "Related parties",
-  dm_sanction_security: "Securities", dm_sanction_cheque: "Cheque dishonours" };
+  dm_sanction_security: "Securities", dm_sanction_cheque: "Cheque dishonours",
+  dm_sanction_nesl_security: "NeSL securities" };
 const REVIEW_KEY = (id) => `upload-review-${id}`;
 const ITEM_TITLES = { NO_BORROWER: "Account not saved: no borrower", LISTED_TWICE: "Listed twice, first used",
                       MANY_CLEARED: "Many values cleared", SAVE_FAILED: "Save failed" };

@@ -31,7 +31,7 @@ INSERT INTO @tables (name) VALUES
     -- customer tables (migration 019, keyed by sanction reference number): lists and accounts first, then sanctions
     ('dm_sanction_identifier'), ('dm_sanction_phone'), ('dm_sanction_email'), ('dm_sanction_address'),
     ('dm_sanction_holder'), ('dm_sanction_guarantor'), ('dm_sanction_relationship'), ('dm_sanction_security'),
-    ('dm_sanction_cheque'), ('dm_sanction_account'), ('dm_sanction'), ('dm_change_log'),
+    ('dm_sanction_cheque'), ('dm_sanction_nesl_security'), ('dm_sanction_account'), ('dm_sanction'), ('dm_change_log'),
     -- staging, then the upload headers
     ('stg_consumer'), ('stg_commercial_bs'), ('stg_commercial_as'), ('stg_commercial_rs'), ('stg_commercial_gs'),
     ('stg_commercial_ss'), ('stg_commercial_sanction'), ('stg_commercial_nesl_security'), ('stg_commercial_cd'),
