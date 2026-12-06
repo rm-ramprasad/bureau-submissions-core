@@ -206,6 +206,8 @@ translations:
     SELF_HELP_GROUP: "85"
     INDIVIDUAL: "90"
   business_category:               # BS 14, RS 6, GS 4 (8.2)
+    MSME: "01"                     # owner 2026-12-06 (the NBFC's reference file: MSME 01, SME 02)
+    SME: "02"
     MICRO: "03"
     SMALL: "04"
     MEDIUM: "05"

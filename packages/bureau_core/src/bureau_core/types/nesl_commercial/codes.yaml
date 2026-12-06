@@ -23,6 +23,8 @@ translations:
     GOVERNMENT: "GOVT"
     SELF_HELP_GROUP: "SHG"
   business_category:               # T2 MSME sub-type (MSME flag Y for these)
+    MSME: "MEDM"                   # owner 2026-12-06: MSME reported as medium, SME as small
+    SME: "SMAL"
     MICRO: "MICR"
     SMALL: "SMAL"
     MEDIUM: "MEDM"
