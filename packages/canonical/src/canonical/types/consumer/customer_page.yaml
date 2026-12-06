@@ -1,0 +1,68 @@
+# Customer page layout (owner 2026-12-06): the consumer input workbook has one sheet, so the borrower and the
+# co-borrowers / guarantors get a tab each, labelled with the workbook headers they came from.
+# Format: canonical/customer_page.py (see the commercial file for the notation).
+tabs:
+- title: Borrower
+  sheet: Consumer
+  fields:
+    sanction_reference_number: Curr/New Account No
+    full_name: Consumer Name
+    birth_date: Date of Birth
+    gender: {header: Gender (Name), code_list: gender}
+    occupation: {header: Occupation Code (Name), code_list: occupation}
+    income: Income
+    income_basis: {header: Net/Gross Income Indicator, code_list: income_basis}
+    income_period: {header: Monthly/Annual Income Indicator, code_list: income_period}
+    ownership_indicator: {header: Ownership Indicator (Name), code_list: ownership_indicator}
+    account_type: {header: Account Type (Name), code_list: account_type}
+    payment_frequency: {header: Payment Frequency (Name), code_list: payment_frequency}
+    suit_filed_status: {header: Suit Filed / Wilful Default (Name), code_list: suit_filed_status}
+  tables:
+  - list: identifiers
+    title: IDs
+    columns:
+      id_type:
+        label: Column
+        values: {PAN: Income Tax ID Number, PASSPORT: Passport Number, VOTER_ID: Voter ID Number,
+                 DRIVING_LICENCE: Driving License Number, RATION_CARD: Ration Card Number,
+                 AADHAAR: Universal ID Number, CKYC: CKYC, G_RAM_G: G RAM G}
+      id_number: {label: Number}
+      issue_date: {label: Issue date}
+      expiry_date: {label: Expiry date}
+  - list: phones
+    title: Phones
+    columns:
+      phone_type:
+        label: Column
+        values: {MOBILE: Telephone No.Mobile, HOME: Telephone No.Residence, OFFICE: Telephone No.Office,
+                 NOT_CLASSIFIED: 'Telephone No.Other '}
+      phone_number: {label: Number}
+      extension: {label: Extension}
+  - list: emails
+    title: E-mails
+    columns:
+      priority: {label: 'Email ID #'}
+      email: {label: E-mail}
+  - list: addresses
+    title: Addresses
+    columns:
+      priority: {label: 'Address #'}
+      address_line_1: {label: Address}
+      state_code: {label: State, code_list: state_code}
+      pin_code: {label: PIN code}
+      address_category: {label: Address category, code_list: address_category}
+      residence_code: {label: Residence code, code_list: residence_code}
+- title: Co-borrowers & guarantors
+  sheet: Consumer
+  tables:
+  - list: holders
+    title: Co-borrowers & guarantors
+    columns:
+      holder_seq: {label: '#'}
+      role: {label: Role}
+      full_name: Consumer Name
+      birth_date: Date of Birth
+      gender: {header: Gender (Name), code_list: gender}
+      occupation: {header: Occupation Code (Name), code_list: occupation}
+      income: Income
+      ownership_indicator: {header: Ownership Indicator (Name), code_list: ownership_indicator}

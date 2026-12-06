@@ -14,6 +14,7 @@ from sqlalchemy import ColumnElement, Engine, Table, func, or_, select
 
 from app.api.common import bp, fail, svc
 from app.api.uploads import _tenant
+from canonical.customer_page import load_layout
 from canonical.master.apply import ref_key
 from canonical.master.tables import (
     HOLDER_LISTS,
@@ -24,11 +25,13 @@ from canonical.master.tables import (
     dm_sanction_holder,
     dm_sanction_identifier,
 )
+from canonical.schema import ref_code_translation
 from canonical.staging.tables import input_load
 
 PAGE = 50
 HISTORY_ROWS = 2000
 KINDS = {"INDIVIDUAL", "ENTITY"}  # consumer borrowers are people, commercial ones businesses
+KIND_TYPES = {"INDIVIDUAL": "CONSUMER", "ENTITY": "COMMERCIAL"}  # whose workbook the page follows
 _HIDDEN = {"sanction_id", "sanction_ref_key", "tenant_id"}
 
 
@@ -105,6 +108,22 @@ def _upload_names(engine: Engine, load_ids: set[int]) -> dict[int, dict[str, Any
     return {r["load_id"]: dict(r) for r in rows}
 
 
+def _code_labels(engine: Engine, submission_type: str, code_lists: set[str]) -> dict[str, dict[str, str]]:
+    """code_list -> code -> "Label (output code)", for showing stored codes as the workbook names them."""
+    if not code_lists:
+        return {}
+    t = ref_code_translation.c
+    with engine.connect() as conn:
+        rows = conn.execute(select(t.code_list, t.code, t.output_code, t.label)
+                            .where(t.submission_type == submission_type, t.code_list.in_(sorted(code_lists)))
+                            .order_by(t.code_list, t.code)).all()  # fmt: skip
+    out: dict[str, dict[str, str]] = {}
+    for code_list, code, output_code, label in rows:
+        text = str(label).strip() if label and str(label).strip() else str(code)
+        out.setdefault(code_list, {})[code] = f"{text} ({output_code})" if output_code else text
+    return out
+
+
 @bp.get("/customers/<int:sanction_id>")
 def customer_detail(sanction_id: int):
     """One sanction as the customer tables hold it: the borrower, co-borrowers/guarantors with their IDs, phones,
@@ -120,9 +139,14 @@ def customer_detail(sanction_id: int):
         lists = {name: _rows(conn, table, sanction_id, "seq") for name, table in SANCTION_LISTS.items()}
         accounts = _rows(conn, dm_sanction_account, sanction_id, "account_number")
     loads = {sanction["first_load_id"], sanction["last_load_id"]} | {a["last_load_id"] for a in accounts}
+    submission_type = KIND_TYPES.get(str(sanction["party_kind"]).upper())
+    layout = load_layout(submission_type) if submission_type else None
+    codes = _code_labels(s.engine, submission_type, layout.code_lists()) if layout and submission_type else {}
     return jsonify(sanction={k: v for k, v in sanction.items() if k not in ("tenant_id",)}, holders=holders,
                    holder_lists=holder_lists, lists=lists, accounts=accounts,
-                   uploads={str(k): v for k, v in _upload_names(s.engine, loads).items()})  # fmt: skip
+                   uploads={str(k): v for k, v in _upload_names(s.engine, loads).items()},
+                   submission_type=submission_type, layout=layout.as_json() if layout else None,
+                   codes=codes)  # fmt: skip
 
 
 @bp.get("/customers/<int:sanction_id>/history")

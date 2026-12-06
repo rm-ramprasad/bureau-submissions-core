@@ -1,0 +1,174 @@
+# Customer page layout (owner 2026-12-06): the tabs follow the commercial input workbook's sheets, and every field is
+# labelled with the workbook header it came from, so the uploader can compare the page with the sheet.
+# Format: canonical/customer_page.py. A plain string is a header of the tab's sheet (checked against inputs.yaml);
+# {label: ...} is a caption that is not a header; code_list shows a code as "Label (output code)";
+# values shows a type code (PAN, MOBILE) as the header of the column it came from.
+tabs:
+- title: Sanction
+  sheet: Sanction
+  fields:
+    sanction_reference_number: Sanction Reference Number
+    account_type: {header: Credit Type (Name), code_list: account_type}
+    payment_frequency: {header: Repayment Frequency (Name), code_list: payment_frequency}
+    suit_filed_status: {header: Suit Filed Status, code_list: suit_filed_status}
+    suit_reference: Suit Reference Number
+    suit_amount: 'Suit Amount in Rupees '
+    suit_date: Date Of Suit Filing
+- title: Borrower (BS)
+  sheet: BS
+  fields:
+    full_name: Borrower‟s Name
+    short_name: Borrower Short Name
+    branch_code: Member Branch Code
+    previous_branch_code: Previous Member Branch Code
+    incorporation_date: Date of Incorporation
+    legal_constitution: {header: Borrowers Legal Constitution (Name), code_list: legal_constitution}
+    business_category: {header: Business Category (Name), code_list: business_category}
+    industry_type: {header: Business Industry Type (Name), code_list: industry_type}
+    activity_class_1: Class of Activity 1
+    activity_class_2: Class of Activity 2
+    activity_class_3: Class of Activity 3
+    hsn_code: SIC Code
+    sales_amount: Sales Figure
+    sales_year: Financial Year
+    employee_count: Number of Employees
+    credit_rating: Credit Rating
+    rating_agency: {header: Assessment Agency / Authority, code_list: rating_agency}
+    rating_date: Credit Rating As On
+    rating_expiry_date: Credit Rating Expiry Date
+  tables:
+  - list: identifiers
+    title: IDs
+    columns:
+      id_type:
+        label: ID
+        values: {PAN: PAN, CIN: CIN, TIN: TIN, SERVICE_TAX: 'Service Tax #',
+                 COMPANY_REGISTRATION: Company Registration Number}
+      id_number: {label: Number}
+- title: Addresses & contacts (AS)
+  sheet: AS
+  tables:
+  - list: addresses
+    title: Addresses
+    columns:
+      address_category: {header: Borrower Office Location Type (Name), code_list: address_category}
+      address_line_1: Address Line 1
+      address_line_2: Address Line 2
+      address_line_3: Address Line 3
+      city: City/Town
+      district: District
+      state_code: {header: State (Name), code_list: state_code}
+      pin_code: Pin Code
+      country: {header: Country (Name), code_list: country}
+  - list: phones
+    title: Phones
+    columns:
+      phone_type:
+        label: Column
+        values: {MOBILE: Mobile Number(s), OFFICE: Telephone Number(s)}
+      phone_number: {label: Number}
+  - list: emails
+    title: E-mails
+    columns:
+      email: Email ID
+- title: Related parties (RS)
+  sheet: RS
+  tables:
+  - list: relationships
+    title: Related parties
+    columns:
+      relationship_type: {header: Relationship (Name), code_list: relationship_type}
+      related_type: {header: Related Type (Name), code_list: related_type}
+      control_percentage: Percentage of Control
+      full_name: Full Name
+      name_prefix: Individual Name Prefix
+      business_category: {header: Business Category, code_list: business_category}
+      industry_type: {header: Business / Industry Type, code_list: industry_type}
+      gender: {header: Gender (Name), code_list: gender}
+      birth_date: Date of Birth
+      incorporation_date: Date of Incorporation
+      pan: PAN
+      voter_id: Voter ID
+      passport: Passport Number
+      driving_licence: Driving Licence ID
+      aadhaar: UID
+      ration_card: Ration Card No
+      company_registration: Company Registration Number
+      cin: CIN
+      din: DIN
+      tin: TIN
+      service_tax: 'Service Tax #'
+      address_line_1: Address Line 1
+      address_line_2: Address Line 2
+      address_line_3: Address Line 3
+      city: City/Town
+      district: District
+      state_code: {header: State (Name), code_list: state_code}
+      pin_code: Pin Code
+      country: {header: Country (Name), code_list: country}
+      mobile: Mobile Number(s)
+      telephone_area_code: Telephone Area Code
+      telephone: Telephone Number(s)
+      fax_area_code: Fax Area Code
+      fax: Fax Number(s)
+- title: Guarantors (GS)
+  sheet: GS
+  tables:
+  - list: guarantors
+    title: Guarantors
+    columns:
+      related_type: {header: Guarantor Type (Name), code_list: related_type}
+      full_name: Full Name
+      name_prefix: Individual Name Prefix
+      business_category: {header: Business Category (Name), code_list: business_category}
+      industry_type: {header: Business Industry Type (Name), code_list: industry_type}
+      gender: {header: Gender (Name), code_list: gender}
+      birth_date: Date of Birth
+      incorporation_date: Date of Incorporation
+      pan: PAN
+      voter_id: Voter ID
+      passport: Passport Number
+      driving_licence: Driving Licence ID
+      aadhaar: UID
+      ration_card: Ration Card No
+      company_registration: Company Registration Number
+      cin: CIN
+      din: DIN
+      tin: TIN
+      service_tax: 'Service Tax #'
+      address_line_1: Address Line 1
+      address_line_2: Address Line 2
+      address_line_3: Address Line 3
+      city: City/Town
+      district: District
+      state_code: {header: State (Name), code_list: state_code}
+      pin_code: Pin Code
+      country: {header: Country (Name), code_list: country}
+      mobile: Mobile Number(s)
+      telephone_area_code: Telephone Area Code
+      telephone: Telephone Number(s)
+      fax_area_code: Fax Area Code
+      fax: Fax Number(s)
+- title: Security (SS)
+  sheet: SS
+  tables:
+  - list: securities
+    title: Security
+    columns:
+      security_value: Value of Security
+      currency: Currency Type
+      security_type: {header: Type of Security (Name), code_list: security_type}
+      security_classification: {header: Security Classification (Name), code_list: security_classification}
+      valuation_date: Date of Valuation
+- title: Cheque dishonour (CD)
+  sheet: CD
+  tables:
+  - list: cheques
+    title: Dishonoured cheques
+    columns:
+      dishonour_date: Date of Dishonour
+      amount: Amount
+      instrument_number: Instrument / Cheque Number
+      dishonour_count: Number of times dishonoured
+      cheque_issue_date: Cheque Issue Date
+      reason: {header: Reason for Dishonour, code_list: dishonour_reason}
