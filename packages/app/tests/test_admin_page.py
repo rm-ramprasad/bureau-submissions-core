@@ -119,3 +119,54 @@ def test_the_data_source_is_switched_per_type_and_can_be_switched_back(api, engi
     bad = doc | {"settings": {"data_source": {"CONSUMER": "lake"}}}
     status, err = api.post("/config/import", document=bad, reason="r")
     assert status == 400 and "Unknown data source" in err["error"]
+
+
+CREDITOR = {
+    "name": "Example Finance Private Limited",
+    "pan": "aajcr6982l",
+    "gstin": "33AAJCR6982L1ZQ",
+    "billing_address": "No 1 Example Street Chennai 600001",
+    "email": "ops@example.in",
+}
+
+
+def test_the_nesl_creditor_is_saved_checked_audited_and_versioned(api, engine):
+    _, data = api.get("/admin/settings")
+    assert data["nesl_creditor"] is None and [f["name"] for f in data["nesl_creditor_fields"]] == list(CREDITOR)
+    status, _ = api.post("/admin/nesl-creditor", **CREDITOR)
+    assert status == 400  # no reason
+    status, body = api.post("/admin/nesl-creditor", **CREDITOR, reason="NeSL go-live")
+    assert status == 200 and "saved" in body["message"]
+    saved = S.nesl_creditor(engine, "nbfc_001")
+    assert saved == CREDITOR | {"pan": "AAJCR6982L"}  # PAN in capitals
+    assert "NESL_CREDITOR_CHANGED" in actions(engine)
+    assert api.post("/admin/nesl-creditor", **saved, reason="again")[1]["message"] == "Nothing changed."
+    assert store.document(engine, "nbfc_001")["settings"]["nesl_creditor"] == saved
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"pan": "AAJCR6982"}, "PAN must be 10 characters"),
+        ({"gstin": "33AAJCR6982L1Z"}, "GSTIN must be 15 characters"),
+        ({"gstin": "33ABCDE1234F1ZQ"}, "does not hold the PAN"),
+        ({"email": "ops.example.in"}, "not an e-mail"),
+        ({"billing_address": "No 1, Example Street"}, "may not hold a comma"),
+        ({"name": "  "}, "Creditor name is needed"),
+        ({"extra": "x"}, "Unknown NeSL creditor field"),
+    ],
+)
+def test_a_wrong_nesl_creditor_is_refused_with_the_reason(change, message):
+    with pytest.raises(ValueError, match=message):
+        S.check_nesl_creditor(CREDITOR | change)
+
+
+def test_an_import_without_the_nesl_creditor_keeps_it(api, engine):
+    api.post("/admin/nesl-creditor", **CREDITOR, reason="go-live")
+    doc = store.document(engine, "nbfc_001")
+    older = doc | {"settings": {k: v for k, v in doc["settings"].items() if k != "nesl_creditor"}}
+    assert api.post("/config/import", document=older, reason="old file")[0] == 200
+    assert S.nesl_creditor(engine, "nbfc_001")["pan"] == "AAJCR6982L"
+    bad = doc | {"settings": doc["settings"] | {"nesl_creditor": CREDITOR | {"email": "nope"}}}
+    status, err = api.post("/config/import", document=bad, reason="r")
+    assert status == 400 and "settings: E-mail is not an e-mail address" in err["error"]

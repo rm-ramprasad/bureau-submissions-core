@@ -82,6 +82,18 @@
         "data_source": {
           "description": "per submission type, where validations build their snapshot (views is the default)",
           "type": "object", "additionalProperties": { "type": "string", "maxLength": 20 }
+        },
+        "nesl_creditor": {
+          "description": "the NBFC as creditor in the NeSL Commercial file's header row (its PAN also names the file)",
+          "type": "object", "additionalProperties": false,
+          "required": ["name", "pan", "gstin", "billing_address", "email"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "pan": { "type": "string", "pattern": "^[A-Za-z]{5}[0-9]{4}[A-Za-z]$" },
+            "gstin": { "type": "string", "minLength": 15, "maxLength": 15 },
+            "billing_address": { "type": "string", "minLength": 1, "maxLength": 500 },
+            "email": { "type": "string", "minLength": 3, "maxLength": 100 }
+          }
         }
       }
     }

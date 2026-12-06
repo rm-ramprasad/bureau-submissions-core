@@ -61,6 +61,25 @@
       </div>
 
       <div class="panel">
+        <h2>NeSL creditor</h2>
+        <p class="muted">The NBFC as creditor in the NeSL Commercial file: its header row holds these details, and the PAN
+          names the file (PAN_MMDDYYYY_nnn.csv). No commas or line breaks (the file is comma-separated). Applies to NeSL
+          files made after the change.</p>
+        <p class="muted" x-show="!data.nesl_creditor"><b>Not set yet:</b> NeSL files cannot be made until it is.</p>
+        <div class="row">
+          <template x-for="f in data.nesl_creditor_fields" :key="f.name">
+            <div><label :for="'nesl-' + f.name" x-text="f.label"></label>
+              <input type="text" :id="'nesl-' + f.name" x-model="creditor[f.name]" :maxlength="f.max"
+                     :size="f.name === 'billing_address' ? 60 : (f.name === 'name' ? 40 : 20)" :disabled="!canEdit()"></div>
+          </template>
+        </div>
+        <div class="row" x-show="canEdit()">
+          <div><label for="nesl-reason">Reason</label><input type="text" id="nesl-reason" x-model="creditorReason" size="40"></div>
+          <div><button @click="saveCreditor()" :disabled="busy || !creditorChanged()">Save NeSL creditor</button></div>
+        </div>
+      </div>
+
+      <div class="panel">
         <h2>Data source</h2>
         <p class="muted">Where a new validation builds its snapshot. <b>Source views</b>: as before. <b>Customer tables</b>:
           the upload is first saved in the customer tables, and the snapshot is built from them and the account
