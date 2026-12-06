@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import insert
+from sqlalchemy import delete, insert
 
 import canonical.master.tables  # noqa: F401  (the customer tables exist in the test database)
 from canonical.master.apply import AccountIn, PersonIn, SanctionIn, apply_upload
@@ -112,3 +112,32 @@ def test_history_lists_what_each_upload_changed(api, saved):
     assert {c["load_id"] for c in body["changes"]} == {2} and body["uploads"]["2"]["file_name"] == "second.xlsx"
     other = api.get("/customers", tenant_id=T, q="SR/2")[1]["customers"][0]["sanction_id"]
     assert api.get(f"/customers/{other}/history", tenant_id=T)[1]["changes"] == []  # SR/2 never changed
+
+
+def test_the_record_comes_with_its_workbook_layout_and_code_labels(api, saved):
+    """Owner 2026-12-06: tabs follow the workbook, fields carry its headers, codes show as "Label (output code)"."""
+    from canonical.schema import ref_code_translation
+
+    t = ref_code_translation.c
+    with saved.begin() as conn:
+        conn.execute(delete(ref_code_translation).where(t.code_list.in_(["gender", "state_code"])))
+        conn.execute(insert(ref_code_translation), [
+            {"submission_type": "CONSUMER", "code_list": "gender", "code": "FEMALE", "output_code": "1",
+             "is_active": True, "label": "Female"},
+            {"submission_type": "CONSUMER", "code_list": "state_code", "code": "TAMIL_NADU", "output_code": "33",
+             "is_active": True, "label": None},
+            {"submission_type": "COMMERCIAL", "code_list": "gender", "code": "FEMALE", "output_code": "F",
+             "is_active": True, "label": "Woman"},
+        ])  # fmt: skip
+    sanction_id = api.get("/customers", tenant_id=T, q="SR/2")[1]["customers"][0]["sanction_id"]
+    status, body = api.get(f"/customers/{sanction_id}", tenant_id=T)
+    assert status == 200 and body["submission_type"] == "CONSUMER"
+    assert [t["title"] for t in body["layout"]["tabs"]] == ["Borrower", "Co-borrowers & guarantors"]
+    borrower = body["layout"]["tabs"][0]
+    gender = next(f for f in borrower["fields"] if f["name"] == "gender")
+    assert gender == {"name": "gender", "label": "Gender (Name)", "from_sheet": True, "code_list": "gender",
+                      "values": {}}  # fmt: skip
+    ids = next(t for t in borrower["tables"] if t["list"] == "identifiers")
+    assert ids["columns"][0]["values"]["PAN"] == "Income Tax ID Number"
+    assert body["codes"]["gender"] == {"FEMALE": "Female (1)"}  # this type's label, not commercial's
+    assert body["codes"]["state_code"] == {"TAMIL_NADU": "TAMIL_NADU (33)"}  # no label: the code itself

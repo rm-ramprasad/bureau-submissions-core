@@ -29,64 +29,53 @@
       <div><a class="button secondary" href="customers.html">Back to customers</a></div>
     </div>
 
-    <div class="segmented" style="margin-bottom: 16px">
-      <a href="#" :class="tab === 'record' && 'on'" @click.prevent="tab = 'record'">Record</a>
+    <div class="segmented" style="margin-bottom: 16px; flex-wrap: wrap">
+      <template x-for="(t, i) in tabs()" :key="t.title">
+        <a href="#" :class="tab === i && 'on'" @click.prevent="tab = i" x-text="t.title"></a>
+      </template>
       <a href="#" :class="tab === 'history' && 'on'" @click.prevent="showHistory()">History</a>
     </div>
 
-    <div x-show="tab === 'record'">
-      <template x-for="p in people()" :key="p.holder_seq">
-        <div class="panel">
-          <div class="panel-head"><h2 x-text="p.title"></h2></div>
+    <template x-for="(t, i) in tabs()" :key="t.title">
+      <div x-show="tab === i">
+        <p class="hint" x-show="t.sheet">Labels are the column headers of the workbook's
+          <b x-text="t.sheet"></b> sheet; codes show as the workbook label with the code in brackets.</p>
+        <div class="panel" x-show="isEmpty(t)"><div class="panel-body muted">No rows in the upload.</div></div>
+        <div class="panel" x-show="t.fields.length && !isEmpty(t)">
           <div class="panel-body">
             <dl class="facts">
-              <template x-for="[k, v] in facts(p.row)" :key="k"><div style="display: contents">
-                <dt x-text="k"></dt><dd x-text="v"></dd></div></template>
+              <template x-for="f in t.fields" :key="f.name"><div style="display: contents">
+                <dt x-text="f.label"></dt><dd x-text="show(f, d.sanction[f.name]) || '—'"></dd></div></template>
             </dl>
-            <template x-for="name in ['identifiers', 'phones', 'emails', 'addresses']" :key="name">
-              <div x-show="listOf(name, p.holder_seq).length" style="margin-top: 14px">
-                <h3 x-text="holderListLabel(name)"></h3>
-                <template x-for="r in listOf(name, p.holder_seq)" :key="r.seq">
-                  <dl class="facts" style="margin-bottom: 8px">
-                    <template x-for="[k, v] in facts(r)" :key="k"><div style="display: contents">
-                      <dt x-text="k"></dt><dd x-text="v"></dd></div></template>
-                  </dl>
+          </div>
+        </div>
+        <template x-for="tb in t.tables" :key="tb.list">
+          <div class="panel flush" x-show="!isEmpty(t)">
+            <div class="panel-head"><h2 x-text="`${tb.title} (${rowsOf(tb).length})`"></h2></div>
+            <div class="panel-body muted" x-show="!rowsOf(tb).length">No rows in the upload.</div>
+            <div class="table-wrap" x-show="rowsOf(tb).length"><table>
+              <thead><tr><template x-for="c in columnsOf(tb)" :key="c.name"><th x-text="c.label"></th></template></tr></thead>
+              <tbody>
+                <template x-for="(r, n) in rowsOf(tb)" :key="n">
+                  <tr><template x-for="c in columnsOf(tb)" :key="c.name"><td x-text="show(c, r[c.name])"></td></template></tr>
                 </template>
-              </div>
-            </template>
+              </tbody>
+            </table></div>
           </div>
-        </div>
-      </template>
-
-      <template x-for="a in d.accounts" :key="a.account_number">
-        <div class="panel">
-          <div class="panel-head"><h2>Loan account <span class="mono" x-text="a.account_number"></span>
-            <span class="badge b-FAILED" x-show="!a.is_active">Inactive</span></h2></div>
+        </template>
+        <div class="panel" x-show="i === 0 && others().length">
+          <div class="panel-head"><h2>Other saved fields</h2></div>
           <div class="panel-body">
+            <p class="hint">Saved on the record but not a column of the workbook (worked out from it, or from an earlier
+              layout).</p>
             <dl class="facts">
-              <template x-for="[k, v] in facts(a)" :key="k"><div style="display: contents">
+              <template x-for="[k, v] in others()" :key="k"><div style="display: contents">
                 <dt x-text="k"></dt><dd x-text="v"></dd></div></template>
             </dl>
-            <p class="hint">Last changed by <span x-text="upload(a.last_load_id)"></span>. The loan system's figures
-              for a date (balances, overdue) are not stored here.</p>
           </div>
         </div>
-      </template>
-
-      <template x-for="[name, rows] in filledLists()" :key="name">
-        <div class="panel">
-          <div class="panel-head"><h2 x-text="sanctionListLabel(name)"></h2></div>
-          <div class="panel-body">
-            <template x-for="r in rows" :key="r.seq">
-              <dl class="facts" style="margin-bottom: 12px">
-                <template x-for="[k, v] in facts(r)" :key="k"><div style="display: contents">
-                  <dt x-text="k"></dt><dd x-text="v"></dd></div></template>
-              </dl>
-            </template>
-          </div>
-        </div>
-      </template>
-    </div>
+      </div>
+    </template>
 
     <div class="panel flush" x-show="tab === 'history'">
       <div class="panel-head"><h2>What the uploads changed</h2></div>

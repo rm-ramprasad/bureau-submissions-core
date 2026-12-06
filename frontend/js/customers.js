@@ -1,16 +1,16 @@
 // Customers pages (owner 2026-12-03): the customer tables, read-only. customers.html searches the sanctions;
-// customer.html shows one with its holders, lists, loan accounts and change history. Corrections are uploaded.
+// customer.html shows one in tabs that follow the input workbook's sheets (owner 2026-12-06: the layout comes from
+// the API, canonical/types/<type>/customer_page.yaml), lists as tables, plus its change history.
 const KIND_LABELS = { INDIVIDUAL: "Person (consumer)", ENTITY: "Business (commercial)" };
-const HOLDER_LIST_LABELS = { identifiers: "IDs", phones: "Phones", emails: "Emails", addresses: "Addresses" };
-const SANCTION_LIST_LABELS = { guarantors: "Guarantors", relationships: "Related parties", securities: "Security",
-                               cheques: "Dishonoured cheques" };
 const ENTITY_LABELS = { dm_sanction: "Sanction", dm_sanction_account: "Loan account", dm_sanction_holder: "Holders",
                         dm_sanction_identifier: "IDs", dm_sanction_phone: "Phones", dm_sanction_email: "Emails",
                         dm_sanction_address: "Addresses", dm_sanction_guarantor: "Guarantors",
                         dm_sanction_relationship: "Related parties", dm_sanction_security: "Security",
                         dm_sanction_cheque: "Dishonoured cheques" };
 const BOOKKEEPING = new Set(["is_active", "first_load_id", "last_load_id", "updated_at", "account_id", "seq",
-                             "holder_seq", "party_kind"]);
+                             "holder_seq", "party_kind", "load_id", "sanction_id", "sanction_ref_key"]);
+const HOLDER_LISTS = new Set(["identifiers", "phones", "emails", "addresses"]);
+const blank = (v) => v === null || v === undefined || v === "";
 
 // The filled fields of a row, as [label, value] pairs (empty fields are left out).
 const facts = (row) => Object.entries(row || {})
@@ -47,7 +47,7 @@ document.addEventListener("alpine:init", () => {
   Alpine.data("customerPage", () => ({
     d: null,
     hist: null,
-    tab: "record",
+    tab: 0,
     facts,
 
     async init() {
@@ -63,20 +63,49 @@ document.addEventListener("alpine:init", () => {
       } catch (e) { App.error(e); }
     },
 
+    // the type's tabs; a type without a layout gets one tab with every stored field and list
+    tabs() {
+      if (!this.d) return [];
+      if (this.d.layout) return this.d.layout.tabs;
+      const cols = (rows) => [...new Set(rows.flatMap(Object.keys))].filter((k) => !BOOKKEEPING.has(k))
+        .map((k) => ({ name: k, label: F.title(k), values: {} }));
+      const lists = [...Object.entries(this.d.holder_lists), ...Object.entries(this.d.lists)];
+      return [{ title: "Record", sheet: "", fields: [],
+                tables: lists.map(([name, rows]) => ({ list: name, title: F.title(name), columns: cols(rows) })) }];
+    },
+    rowsOf(tb) {
+      if (tb.list === "holders") return this.d.holders;
+      if (HOLDER_LISTS.has(tb.list)) return (this.d.holder_lists[tb.list] || []).filter((r) => r.holder_seq === 0);
+      return this.d.lists[tb.list] || [];
+    },
+    // wide tables (guarantors, related parties) drop columns no row fills
+    columnsOf(tb) {
+      const rows = this.rowsOf(tb);
+      return tb.columns.filter((c) => !rows.length || rows.some((r) => !blank(r[c.name])));
+    },
+    isEmpty(t) {
+      return t.fields.every((f) => blank(this.d.sanction[f.name])) && t.tables.every((tb) => !this.rowsOf(tb).length)
+        && !(t === this.tabs()[0] && this.others().length);
+    },
+    // a stored value as the workbook shows it: a type code as its column header, a code as "Label (code)"
+    show(field, v) {
+      if (blank(v)) return "";
+      if (typeof v === "boolean") return v ? "Yes" : "No";
+      const s = String(v);
+      if (field.values?.[s]) return field.values[s];
+      if (field.code_list) return this.d.codes?.[field.code_list]?.[s] || s;
+      return s;
+    },
+    // filled borrower fields no tab shows, so nothing saved is hidden
+    others() {
+      if (!this.d?.layout) return facts(this.d?.sanction);
+      const shown = new Set(this.d.layout.tabs.flatMap((t) => t.fields.map((f) => f.name)));
+      return Object.entries(this.d.sanction)
+        .filter(([k, v]) => !shown.has(k) && !BOOKKEEPING.has(k) && !blank(v))
+        .map(([k, v]) => [F.title(k), String(v)]);
+    },
     kindLabel: (k) => KIND_LABELS[k] || k,
     entityLabel: (e) => ENTITY_LABELS[e] || e,
-    holderListLabel: (n) => HOLDER_LIST_LABELS[n] || n,
-    sanctionListLabel: (n) => SANCTION_LIST_LABELS[n] || n,
-    // holder 0 is the borrower; 1, 2, ... are the co-borrowers and guarantors (dm_sanction_holder)
-    people() {
-      if (!this.d) return [];
-      const borrower = { holder_seq: 0, role: "BORROWER", title: "Borrower", row: this.d.sanction };
-      const others = this.d.holders.map((h) => ({ holder_seq: h.holder_seq, role: h.role,
-                                                  title: `${F.title(h.role)} ${h.holder_seq}`, row: h }));
-      return [borrower, ...others];
-    },
-    listOf(name, seq) { return (this.d?.holder_lists[name] || []).filter((r) => r.holder_seq === seq); },
-    filledLists() { return Object.entries(this.d?.lists || {}).filter(([, rows]) => rows.length); },
     upload(id, uploads) {
       const u = (uploads || this.d?.uploads || {})[String(id)];
       return u ? `${u.file_name} (upload ${id}, ${F.dt(u.loaded_at)})` : `upload ${id} (no longer listed)`;
