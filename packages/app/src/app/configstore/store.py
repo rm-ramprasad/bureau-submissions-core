@@ -289,6 +289,15 @@ def import_document(engine: Engine, tenant_id: str, raw: object, user: str, reas
         except ValueError as exc:
             problems.append(f"settings: {exc}")
 
+    if new_settings is not None and "nesl_creditor" in new_settings:
+        try:
+            new_settings = {
+                **new_settings,
+                "nesl_creditor": client_settings.check_nesl_creditor(new_settings["nesl_creditor"]),
+            }
+        except ValueError as exc:
+            problems.append(f"settings: {exc}")
+
     # upload check settings (only when the document has them: older exports keep the current ones)
     new_checks: dict[str, dict[str, dict[str, Any]]] | None = doc.get("input_checks")
     for st_name, entries in (new_checks or {}).items():
@@ -335,5 +344,7 @@ def import_document(engine: Engine, tenant_id: str, raw: object, user: str, reas
             check_policy.replace_all(engine, tenant_id, str(st), new_checks.get(str(st), {}), user, reason)
     if new_settings is not None:
         for name in client_settings.NAMES:
+            if name == "nesl_creditor" and name not in new_settings:
+                continue  # a file from before NeSL (owner 2026-12-06) keeps the current creditor details
             client_settings.put(engine, tenant_id, name, new_settings.get(name), user)
     return record(engine, tenant_id, user, "CONFIG_IMPORTED", target=f"from {doc['tenant_id']}", reason=reason)

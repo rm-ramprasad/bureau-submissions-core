@@ -7,11 +7,14 @@ a configuration version (app.configstore.store). A missing row means the product
 - data_source: per submission type, where a validation builds its snapshot (ADR 0002 switch-over, owner 2026-11-10):
   "views" (default: the type's source views, as before) or "master" (the upload is applied to the demographics master
   through those views, then the snapshot is built from the master + account position). {"CONSUMER": "master"}.
+- nesl_creditor (owner 2026-12-06, NeSL step 3b): the NBFC as creditor in the NeSL Commercial file's header row:
+  {"name", "pan", "gstin", "billing_address", "email"}. The PAN also names the file (<PAN>_<MMDDYYYY>_<nnn>.csv).
 """
 
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from sqlalchemy import Column, DateTime, Engine, String, Table, Text, delete, select, update
@@ -29,7 +32,7 @@ client_setting = Table(
     Column("updated_at", DateTime, nullable=False),
 )
 
-NAMES = ("reporting_cycles", "data_source")
+NAMES = ("reporting_cycles", "data_source", "nesl_creditor")
 SOURCES = ("views", "master")
 
 
@@ -94,3 +97,53 @@ def check_data_source(values: object) -> dict[str, str]:
     if bad:
         raise ValueError(f"Unknown data source {bad}: use views or master")
     return {str(k).upper(): v for k, v in sorted(values.items()) if v == "master"}
+
+
+# ---------------------------------------------------------------- NeSL creditor (owner 2026-12-06)
+NESL_CREDITOR_FIELDS = {  # field -> (label, longest)
+    "name": ("Creditor name", 200),
+    "pan": ("PAN", 10),
+    "gstin": ("GSTIN", 15),
+    "billing_address": ("Billing address", 500),
+    "email": ("E-mail", 100),
+}
+_PAN = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+_GSTIN = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$")
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def check_nesl_creditor(value: object) -> dict[str, str]:
+    """The creditor's details, checked and trimmed (PAN and GSTIN in capitals). Every field is needed. The NeSL file
+    is comma-separated, so no field may hold a comma or a line break. Raises ValueError with a message for the user."""
+    if not isinstance(value, dict):
+        raise ValueError("nesl_creditor must hold name, pan, gstin, billing_address and email")
+    unknown = set(value) - set(NESL_CREDITOR_FIELDS)
+    if unknown:
+        raise ValueError(f"Unknown NeSL creditor field(s): {', '.join(sorted(map(str, unknown)))}")
+    out: dict[str, str] = {}
+    for field, (label, longest) in NESL_CREDITOR_FIELDS.items():
+        text = str(value.get(field) or "").strip()
+        if field in ("pan", "gstin"):
+            text = text.upper()
+        if not text:
+            raise ValueError(f"{label} is needed.")
+        if len(text) > longest:
+            raise ValueError(f"{label} is longer than {longest} characters.")
+        if any(c in text for c in ",\r\n"):
+            raise ValueError(f"{label} may not hold a comma or a line break (the NeSL file is comma-separated).")
+        out[field] = text
+    if not _PAN.match(out["pan"]):
+        raise ValueError("PAN must be 10 characters: 5 letters, 4 digits, 1 letter (e.g. AAJCR6982L).")
+    if not _GSTIN.match(out["gstin"]):
+        raise ValueError("GSTIN must be 15 characters: state code, PAN, entity number, Z, check character.")
+    if out["gstin"][2:12] != out["pan"]:
+        raise ValueError("The GSTIN does not hold the PAN (its characters 3 to 12 are the PAN).")
+    if not _EMAIL.match(out["email"]):
+        raise ValueError("E-mail is not an e-mail address.")
+    return out
+
+
+def nesl_creditor(engine: Engine, tenant_id: str | None) -> dict[str, str] | None:
+    """The NBFC's NeSL creditor details, or None when not set yet (a NeSL file cannot be made without them)."""
+    value = get_all(engine, tenant_id).get("nesl_creditor") if tenant_id else None
+    return value if isinstance(value, dict) else None
