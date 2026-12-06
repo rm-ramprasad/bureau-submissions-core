@@ -99,6 +99,7 @@ class SanctionIn:
     relationships: Sequence[Mapping[str, Any]] = ()  # RS rows
     securities: Sequence[Mapping[str, Any]] = ()  # SS rows
     cheques: Sequence[Mapping[str, Any]] = ()  # CD rows
+    nesl_securities: Sequence[Mapping[str, Any]] = ()  # NeSL_Security rows (dm_sanction_nesl_security fields)
 
 
 @dataclass(frozen=True)

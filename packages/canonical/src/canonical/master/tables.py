@@ -10,6 +10,7 @@ consumer and commercial, keyed by the SANCTION REFERENCE NUMBER.
    +- dm_sanction_relationship (RS)  many related parties of the borrower, flat rows
    +- dm_sanction_security (SS)  many securities
    +- dm_sanction_cheque (CD)    cheque dishonours
+   +- dm_sanction_nesl_security  NeSL securities (NeSL_Security sheet)
    +- dm_sanction_account        the loan accounts of the sanction (one or more), keyed by account number: the link to
                                  the LMS position (L2b, per account and date) and the account's static fields
 
@@ -125,6 +126,13 @@ dm_sanction = Table(
     Column("suit_reference", Unicode(50)),
     Column("suit_amount", _AMOUNT),
     Column("suit_date", Date),
+    # NeSL fields of the commercial Sanction sheet (owner 2026-12-06, migration 030): which sanctions NeSL reports
+    # (indicator as written; NeSL takes "Yes" / "yes") and what its file needs per sanction
+    Column("nesl_indicator", Unicode(20)),
+    Column("contact_person_name", Unicode(100)),
+    Column("creditor_rm_email", Unicode(100)),
+    Column("nesl_debt_subtype", _code()),
+    Column("last_acknowledgement_date", Date),
     *_versioned(),
     UniqueConstraint("tenant_id", "sanction_ref_key", name="uq_dm_sanction_ref_key"),
 )
@@ -192,6 +200,21 @@ dm_sanction_guarantor = _sanction_list("dm_sanction_guarantor", *_like("guaranto
 dm_sanction_relationship = _sanction_list("dm_sanction_relationship", *_like("relationship", "party_key"))  # RS
 dm_sanction_security = _sanction_list("dm_sanction_security", *_like("security", "account_key"))  # SS
 dm_sanction_cheque = _sanction_list("dm_sanction_cheque", *_like("cheque_dishonour", "account_key"))  # CD
+dm_sanction_nesl_security = _sanction_list(  # NeSL_Security sheet (owner 2026-12-06, migration 030): NeSL Part B
+    "dm_sanction_nesl_security",
+    Column("charge_created_date", Date),
+    Column("charge_type", _code()),
+    Column("asset_type", _code()),
+    Column("security_type", _code()),
+    Column("security_category", _code()),
+    Column("asset_id", Unicode(100)),
+    Column("description", Unicode(1000)),
+    Column("security_value", _AMOUNT),
+    Column("valuation_date", Date),
+    Column("roc_charge_id", Unicode(50)),
+    Column("cersai_id", Unicode(50)),
+    Column("remarks", Unicode(300)),
+)
 
 dm_sanction_account = Table(
     "dm_sanction_account",
@@ -266,6 +289,7 @@ SANCTION_LISTS = {  # list name -> table (keyed by sanction, seq)
     "relationships": dm_sanction_relationship,
     "securities": dm_sanction_security,
     "cheques": dm_sanction_cheque,
+    "nesl_securities": dm_sanction_nesl_security,
 }
 
 MASTER_TABLES = (
@@ -279,6 +303,7 @@ MASTER_TABLES = (
     dm_sanction_relationship,
     dm_sanction_security,
     dm_sanction_cheque,
+    dm_sanction_nesl_security,
     dm_sanction_account,
     dm_change_log,
 )

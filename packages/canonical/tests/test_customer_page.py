@@ -16,7 +16,7 @@ def test_each_type_layout_loads_with_checked_headers(submission_type):
 
 def test_commercial_tabs_follow_the_workbook_sheets():
     layout = load_layout("COMMERCIAL")
-    assert [t.sheet for t in layout.tabs] == ["Sanction", "BS", "AS", "RS", "GS", "SS", "CD"]
+    assert [t.sheet for t in layout.tabs] == ["Sanction", "BS", "AS", "RS", "GS", "SS", "CD", "NeSL_Security"]
     assert "Loan accounts" not in [t.title for t in layout.tabs]  # owner 2026-12-06: not shown
 
 

@@ -21,9 +21,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Date, Engine, Numeric, text
 
 from canonical.db import SCHEMA
 from canonical.master.apply import (
@@ -38,6 +39,7 @@ from canonical.master.apply import (
     apply_upload,
     preview_upload,
 )
+from canonical.master.tables import dm_sanction, dm_sanction_nesl_security
 from canonical.schema import MODEL
 from sources.extract import coerce
 from sources.views import bind_params, compile_views
@@ -46,7 +48,11 @@ Rows = Mapping[str, Iterable[Mapping[str, Any]]]
 SANCTION_VIEWS = "COMMERCIAL_SANCTION"  # commercial upload at sanction level: automn.vw_commercial_sanction_<entity>
 TERMS_VIEW = "vw_commercial_sanction_terms"  # ... and each sanction's terms
 TERM_FIELDS = ("account_type", "payment_frequency", "branch_code", "previous_branch_code", "suit_filed_status",
-               "suit_reference", "suit_amount", "suit_date")  # fmt: skip
+               "suit_reference", "suit_amount", "suit_date",
+               # NeSL (owner 2026-12-06, migration 030)
+               "nesl_indicator", "contact_person_name", "creditor_rm_email", "nesl_debt_subtype",
+               "last_acknowledgement_date")  # fmt: skip
+NESL_SECURITY_VIEW = "vw_commercial_sanction_nesl_security"  # NeSL_Security rows per sanction (migration 030)
 LISTS = {"identifiers": "party_identifier", "phones": "party_phone", "emails": "party_email",
          "addresses": "party_address"}  # fmt: skip
 
@@ -211,12 +217,49 @@ def sanction_inputs(source_engine: Engine, load_id: int) -> list[SanctionIn]:
     sql = f"SELECT * FROM {SCHEMA}.{TERMS_VIEW} WHERE load_id = :l"  # noqa: S608 (names from code, value bound)
     with source_engine.connect() as conn:
         terms = {
-            str(r.sanction_reference_number): typed("account", dict(r._mapping))
+            str(r.sanction_reference_number): _nesl_typed(typed("account", dict(r._mapping)))
             for r in conn.execute(text(sql), {"l": load_id})
         }
     keys = {str(r["account_key"]) for r in rows.get("account_holder", [])}
     sanctions, _ = entities_to_master(rows, "COMMERCIAL", {k: k for k in keys}, terms)
-    return sanctions
+    nesl = nesl_securities(source_engine, load_id)
+    return [replace(s, nesl_securities=nesl.get(s.sanction_reference_number, [])) for s in sanctions]
+
+
+def nesl_securities(source_engine: Engine, load_id: int) -> dict[str, list[dict[str, Any]]]:
+    """sanction reference -> its NeSL_Security rows in sheet order (dm_sanction_nesl_security fields); empty when the
+    view is not there yet (views/commercial.sql not rerun after migration 030)."""
+    from sources.views import has_view
+
+    if not has_view(source_engine, NESL_SECURITY_VIEW):
+        return {}
+    fields = SANCTION_LIST_FIELDS["nesl_securities"]
+    types = {c.name: c.type for c in dm_sanction_nesl_security.columns}
+    sql = f"SELECT * FROM {SCHEMA}.{NESL_SECURITY_VIEW} WHERE load_id = :l ORDER BY source_row"  # noqa: S608
+    out: dict[str, list[dict[str, Any]]] = {}
+    with source_engine.connect() as conn:
+        for r in conn.execute(text(sql), {"l": load_id}):
+            m = r._mapping
+            row = {f: _as_type(types[f], m.get(f)) for f in fields}
+            out.setdefault(str(m["sanction_reference_number"]), []).append(row)
+    return out
+
+
+def _nesl_typed(row: dict[str, Any]) -> dict[str, Any]:
+    """The NeSL term fields in dm_sanction's types (the canonical account entity does not have them)."""
+    nesl = TERM_FIELDS[TERM_FIELDS.index("nesl_indicator") :]
+    return {k: _as_type(dm_sanction.c[k].type, v) if k in nesl else v for k, v in row.items()}
+
+
+def _as_type(kind: Any, value: Any) -> Any:
+    """A view value in its table column's type (SQLite gives dates and decimals as text)."""
+    if value is None or not isinstance(value, str):
+        return value
+    if isinstance(kind, Date):
+        return date.fromisoformat(value[:10])
+    if isinstance(kind, Numeric):
+        return Decimal(value)
+    return value
 
 
 def load_upload(

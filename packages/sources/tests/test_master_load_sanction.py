@@ -58,3 +58,64 @@ def test_saving_fills_the_sanctions_without_the_lms(engine):
         assert conn.execute(select(func.count()).select_from(dm_sanction_account)).scalar() == 0
         assert conn.execute(select(func.count()).select_from(dm_sanction_address)).scalar() == 1
         assert conn.execute(select(func.count()).select_from(dm_sanction_guarantor)).scalar() == 1
+
+
+NESL_TERMS = (f"SELECT 7 AS load_id, '{REF}' AS sanction_reference_number, '51' AS account_type, "
+              "'Yes' AS nesl_indicator, 'Jeyavishnu Ram' AS contact_person_name, 'rm@nbfc.example.in' AS creditor_rm_email, "
+              "'Term loans' AS nesl_debt_subtype, '2026-03-31' AS last_acknowledgement_date")  # fmt: skip
+NESL_SECURITY = (
+    f"SELECT 7 AS load_id, '{REF}' AS sanction_reference_number, '2025-10-16' AS charge_created_date, "
+    "'Hypothecation' AS charge_type, 'Movable' AS asset_type, 'ACRL' AS security_type, 'Primary' AS security_category, "
+    "'AST/1/2025' AS asset_id, 'Book debts' AS description, '2500000.00' AS security_value, "
+    "'2025-10-01' AS valuation_date, 'ROC9' AS roc_charge_id, '4000' AS cersai_id, NULL AS remarks, 3 AS source_row "
+    f"UNION ALL SELECT 7, '{REF}', NULL, 'Mortgage', 'Immovable', 'LNDB', 'Collateral', NULL, 'Land at Guindy', "
+    "'9000000', NULL, NULL, NULL, 'Second charge', 2"
+)
+
+
+def test_nesl_fields_and_securities_are_saved_and_a_new_upload_replaces_them(engine):
+    """NeSL step 1 (owner 2026-12-06): the Sanction sheet's NeSL fields and the NeSL_Security rows reach the customer
+    tables; the next upload's list replaces the old one, and the change log keeps what was there."""
+    from canonical.master.tables import dm_change_log, dm_sanction_nesl_security
+
+    VIEWS_NESL = {**VIEWS, "terms": NESL_TERMS, "nesl_security": NESL_SECURITY}
+    with engine.begin() as conn:
+        for name, sql in VIEWS_NESL.items():
+            conn.execute(text(f"CREATE VIEW automn.vw_commercial_sanction_{name} AS {sql}"))
+    sanctions, _ = master_inputs(engine, "COMMERCIAL", 7)
+    s = next(x for x in sanctions if x.sanction_reference_number == REF)
+    assert s.borrower.values["last_acknowledgement_date"] == date(2026, 3, 31)
+    assert [r["charge_type"] for r in s.nesl_securities] == ["Mortgage", "Hypothecation"]  # sheet order
+    load_upload(engine, engine, "nbfc_001", "COMMERCIAL", None, 7)
+    with engine.connect() as conn:
+        row = conn.execute(select(dm_sanction).where(dm_sanction.c.sanction_reference_number == REF)).one()
+        assert (row.nesl_indicator, row.contact_person_name, row.creditor_rm_email, row.nesl_debt_subtype) == (
+            "Yes", "Jeyavishnu Ram", "rm@nbfc.example.in", "Term loans")  # fmt: skip
+        sec = conn.execute(select(dm_sanction_nesl_security).order_by(dm_sanction_nesl_security.c.seq)).all()
+        assert [(r.seq, r.security_type, r.asset_id) for r in sec] == [(1, "LNDB", None), (2, "ACRL", "AST/1/2025")]
+        assert float(sec[1].security_value) == 2500000 and sec[1].valuation_date == date(2025, 10, 1)
+
+        conn.execute(text("DROP VIEW automn.vw_commercial_sanction_nesl_security"))
+        conn.execute(text("CREATE VIEW automn.vw_commercial_sanction_nesl_security AS "
+                          + NESL_SECURITY.split(" UNION ALL ")[0].replace("SELECT 7", "SELECT 8")))  # fmt: skip
+        conn.execute(text("DROP VIEW automn.vw_commercial_sanction_party"))
+        conn.execute(text(f"CREATE VIEW automn.vw_commercial_sanction_party AS SELECT 8 AS load_id, '{REF}' AS "
+                          "party_key, 'SRI TRADERS' AS full_name, '11' AS legal_constitution"))  # fmt: skip
+        conn.execute(text("DROP VIEW automn.vw_commercial_sanction_terms"))
+        conn.execute(
+            text("CREATE VIEW automn.vw_commercial_sanction_terms AS " + NESL_TERMS.replace("SELECT 7", "SELECT 8"))
+        )
+        conn.commit()
+    load_upload(engine, engine, "nbfc_001", "COMMERCIAL", None, 8)
+    with engine.connect() as conn:
+        sec = conn.execute(select(dm_sanction_nesl_security)).all()
+        assert [(r.security_type, r.load_id) for r in sec] == [("ACRL", 8)]
+        logged = conn.execute(select(dm_change_log.c.entity).where(dm_change_log.c.load_id == 8)).scalars().all()
+        assert "dm_sanction_nesl_security" in logged
+
+
+def test_without_the_nesl_security_view_the_upload_still_saves(engine):
+    """views/commercial.sql not rerun yet after migration 030: the securities are simply empty."""
+    install(engine)
+    sanctions, _ = master_inputs(engine, "COMMERCIAL", 7)
+    assert all(s.nesl_securities == [] for s in sanctions)
