@@ -1,0 +1,5 @@
+# NeSL Commercial: required canonical columns are added with the file builder (step 4).
+
+submission_type: NESL_COMMERCIAL
+
+required: {}

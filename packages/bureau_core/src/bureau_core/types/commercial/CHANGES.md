@@ -5,6 +5,11 @@ Every change to this type's rule and format files (`codes.yaml`, `excel_layout.y
 `bureau_core/tests/test_pack_versions.py`; each generated file records the version (`out_file.pack_version`).
 A change goes live on the day it is deployed.
 
+## 2026.2 (2026-12-06) — checksum fba539574628
+
+Legal constitution LLP (new canonical value, owner 2026-12-06: NeSL reports it apart) is reported as 40, partnership,
+as the NBFC's reference file maps it. No other change: the file is unchanged for every other value.
+
 ## 2026.1 (2026-11-27) — checksum 7b2a22fb40da
 
 First versioned pack: the rules and the file layout as released before pack versions (up to migration 024).

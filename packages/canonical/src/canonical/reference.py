@@ -11,10 +11,11 @@ The app's `migrate` admin job calls seed().
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from sqlalchemy import Connection, Engine, Table, delete, insert, literal, select, true
 
-from bureau_core.types import type_definitions
+from bureau_core.types import check_files, descriptors, type_definitions
 from canonical.schema import (
     ref_code,
     ref_code_group,
@@ -28,26 +29,37 @@ from canonical.schema import (
 log = logging.getLogger(__name__)
 
 
+def _code_files() -> list[tuple[str, dict[str, Any], dict[str, tuple[str, ...]]]]:
+    """(type, translations, groups) of every runnable type, plus planned types that already have their codes.yaml
+    (NeSL Commercial, owner 2026-12-06: its codes go in before its file builder)."""
+    out = [(str(d.submission_type), d.translations, d.groups) for d in type_definitions().values()]
+    for d, folder in descriptors().values():
+        if d.planned and (folder / "codes.yaml").exists():
+            checked, translations, groups, _required = check_files(folder)
+            out.append((checked, translations, groups))
+    return out
+
+
 def translation_rows() -> list[dict]:
     return [
         dict(
-            submission_type=str(d.submission_type),
+            submission_type=name,
             code_list=list_name,
             code=value,
             output_code=t.output_code,
             is_active=t.active,
         )
-        for d in type_definitions().values()
-        for list_name, values in d.translations.items()
+        for name, translations, _groups in _code_files()
+        for list_name, values in translations.items()
         for value, t in values.items()
     ]
 
 
 def group_rows() -> list[dict]:
     return [
-        dict(submission_type=str(d.submission_type), group_name=name, code=value)
-        for d in type_definitions().values()
-        for name, values in d.groups.items()
+        dict(submission_type=name, group_name=group, code=value)
+        for name, _translations, groups in _code_files()
+        for group, values in groups.items()
         for value in values
     ]
 

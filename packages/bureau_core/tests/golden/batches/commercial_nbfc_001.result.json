@@ -655,6 +655,7 @@
    "GOVERNMENT": "80",
    "HUF": "55",
    "INDIVIDUAL": "90",
+   "LLP": "40",
    "PARTNERSHIP": "40",
    "PRIVATE_LIMITED": "11",
    "PROPRIETORSHIP": "30",

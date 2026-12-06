@@ -59,7 +59,7 @@ def test_the_azure_product_has_no_mfi(monkeypatch):
     types.reload()
     try:
         assert [str(t) for t in SubmissionType] == ["CONSUMER", "COMMERCIAL"]
-        assert [d.submission_type for d in types.planned_types()] == ["NESL"]
+        assert [d.submission_type for d in types.planned_types()] == ["NESL_COMMERCIAL"]
         assert not (PRODUCT / "mfi").exists()
     finally:
         monkeypatch.undo()
@@ -68,13 +68,13 @@ def test_the_azure_product_has_no_mfi(monkeypatch):
 
 def test_the_product_types_come_from_their_folders():
     assert [str(t) for t in SubmissionType] == ["CONSUMER", "COMMERCIAL", "MFI"]  # MFI from types/aws (tests only)
-    assert SubmissionType("CONSUMER") is SubmissionType.CONSUMER and "NESL" not in SubmissionType
+    assert SubmissionType("CONSUMER") is SubmissionType.CONSUMER and "NESL_COMMERCIAL" not in SubmissionType
     with pytest.raises(ValueError, match="not a valid SubmissionType"):
-        SubmissionType("NESL")
+        SubmissionType("NESL_COMMERCIAL")
     assert (descriptor("CONSUMER").engine, descriptor("COMMERCIAL").engine) == ("tudf", "delimited")
     assert descriptor("CONSUMER").header_tag_required and not descriptor("COMMERCIAL").header_tag_required
     assert [(d.submission_type, d.label) for d in types.planned_types()] == [
-        ("NESL", "NeSL")
+        ("NESL_COMMERCIAL", "NeSL Commercial")
     ]  # MFI runs since ADR 0003 step 6
     assert repr(SubmissionType.CONSUMER) == "SubmissionType('CONSUMER')" and SubmissionType.CONSUMER.value == "CONSUMER"
 
@@ -128,8 +128,13 @@ def test_a_new_type_folder_works_end_to_end(sample, make_api, worker, engine, re
 
     api = make_api()
     listed = {t["value"]: t for t in api.get("/types")[1]["types"]}
-    assert list(listed) == ["CONSUMER", "COMMERCIAL", "SAMPLE", "NESL"]  # planned types after the runnable
-    assert listed["NESL"] == {"value": "NESL", "label": "NeSL", "enabled": False, "planned": True}
+    assert list(listed) == ["CONSUMER", "COMMERCIAL", "SAMPLE", "NESL_COMMERCIAL"]  # planned types after the runnable
+    assert listed["NESL_COMMERCIAL"] == {
+        "value": "NESL_COMMERCIAL",
+        "label": "NeSL Commercial",
+        "enabled": False,
+        "planned": True,
+    }
     assert listed["SAMPLE"]["file_label"] == "Sample file" and listed["SAMPLE"]["label"] == "Sample"
     assert listed["SAMPLE"]["enabled"] and listed["SAMPLE"]["record_noun"] == "Things"
 

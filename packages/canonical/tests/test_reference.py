@@ -76,3 +76,37 @@ def test_snapshot_without_a_frozen_copy_cannot_be_written(engine):
         sid = _snapshot(conn)
         with pytest.raises(TranslationsNotFrozen, match="validate again"):
             snapshot_translations(conn, sid)
+
+
+def test_a_planned_type_with_codes_is_seeded_under_its_own_name(engine):
+    """NeSL Commercial (owner 2026-12-06): its codes are seeded before its file builder, under NESL_COMMERCIAL, never
+    under COMMERCIAL (the regular bureau file)."""
+    with engine.connect() as conn:
+        nesl = dict(
+            conn.execute(
+                select(T.code, T.output_code).where(
+                    T.submission_type == "NESL_COMMERCIAL", T.code_list == "legal_constitution"
+                )
+            ).all()
+        )
+        commercial_lists = set(conn.execute(select(T.code_list).where(T.submission_type == "COMMERCIAL")).scalars())
+        debt = conn.execute(
+            select(T.output_code).where(
+                T.submission_type == "NESL_COMMERCIAL", T.code_list == "nesl_debt_subtype", T.code == "TLON"
+            )
+        ).scalar_one()
+    assert (nesl["LLP"], nesl["PARTNERSHIP"], nesl["PRIVATE_LIMITED"]) == ("LLP", "PART", "PVTL")
+    assert debt == "TLON"
+    assert not {"nesl_debt_subtype", "nesl_security_type"} & commercial_lists
+
+
+def test_llp_is_reported_as_partnership_in_the_commercial_file(engine):
+    with engine.connect() as conn:
+        rows = dict(
+            conn.execute(
+                select(T.code, T.output_code).where(
+                    T.submission_type == "COMMERCIAL", T.code_list == "legal_constitution"
+                )
+            ).all()
+        )
+    assert rows["LLP"] == rows["PARTNERSHIP"] == "40"
