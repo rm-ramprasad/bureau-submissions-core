@@ -466,11 +466,12 @@ SELECT
     s.suit_reference_number AS suit_reference,
     automn.fn_amount(s.suit_amount_in_rupees) AS suit_amount,
     automn.fn_date(s.date_of_suit_filing) AS suit_date,
-    -- NeSL (owner 2026-12-06, migration 030): the indicator as written (NeSL takes "Yes" / "yes")
+    -- NeSL (owner 2026-12-06, migration 030): saved as written. NeSL's codes belong to the NeSL Commercial type, not
+    -- to COMMERCIAL: its file builder translates them (owner 2026-12-06). The indicator: NeSL takes "Yes" / "yes".
     NULLIF(LTRIM(RTRIM(s.nesl_indicator)), '') AS nesl_indicator,
     NULLIF(LTRIM(RTRIM(s.contact_person_name)), '') AS contact_person_name,
     NULLIF(LTRIM(RTRIM(s.creditor_rm_email)), '') AS creditor_rm_email,
-    COALESCE(l_debt.code, NULLIF(LTRIM(RTRIM(s.nesl_debt_subtype)), '')) AS nesl_debt_subtype,
+    NULLIF(LTRIM(RTRIM(s.nesl_debt_subtype)), '') AS nesl_debt_subtype,
     automn.fn_date(s.date_of_last_acknowledgement) AS last_acknowledgement_date
 FROM automn.vw_commercial_sanction_ref s
 LEFT JOIN automn.vw_commercial_bs_first b ON b.load_id = s.load_id AND b.ref_key = s.ref_key
@@ -479,9 +480,7 @@ LEFT JOIN automn.vw_ref_label l_type ON l_type.submission_type = 'COMMERCIAL' AN
 LEFT JOIN automn.vw_ref_label l_freq ON l_freq.submission_type = 'COMMERCIAL' AND l_freq.code_list = 'payment_frequency'
       AND l_freq.label_key = UPPER(LTRIM(RTRIM(s.repayment_frequency_label)))
 LEFT JOIN automn.vw_ref_code c_suit ON c_suit.submission_type = 'COMMERCIAL'
-      AND c_suit.code_list = 'suit_filed_status' AND c_suit.code_key = UPPER(NULLIF(LTRIM(RTRIM(s.suit_filed_status)), ''))
-LEFT JOIN automn.vw_ref_label l_debt ON l_debt.submission_type = 'COMMERCIAL' AND l_debt.code_list = 'nesl_debt_subtype'
-      AND l_debt.label_key = UPPER(LTRIM(RTRIM(s.nesl_debt_subtype)));
+      AND c_suit.code_list = 'suit_filed_status' AND c_suit.code_key = UPPER(NULLIF(LTRIM(RTRIM(s.suit_filed_status)), ''));
 GO
 
 CREATE OR ALTER VIEW automn.vw_commercial_sanction_party AS
@@ -667,17 +666,18 @@ LEFT JOIN automn.vw_ref_label l_class ON l_class.submission_type = 'COMMERCIAL'
 GO
 
 -- NeSL_Security sheet (owner 2026-12-06, migration 030): the sanction's NeSL securities (NeSL Part B), saved to
--- dm_sanction_nesl_security. Labels become codes where automn.ref_code_translation has them (else kept as written).
+-- dm_sanction_nesl_security. Values are saved as written: NeSL's codes belong to the NeSL Commercial type (never
+-- submission_type 'COMMERCIAL', the regular bureau file) and its file builder translates them (owner 2026-12-06).
 -- Dates may be written DD.MM.YYYY (fn_date reads them); line breaks and commas in the description go (as the
 -- owner's NeSL workbook did).
 CREATE OR ALTER VIEW automn.vw_commercial_sanction_nesl_security AS
 SELECT
     s.load_id, s.sanction_reference_number,
     automn.fn_date(x.date_of_creation_of_security_interest) AS charge_created_date,
-    COALESCE(l_charge.code, NULLIF(LTRIM(RTRIM(x.nesl_type_of_charge_created)), '')) AS charge_type,
-    COALESCE(l_asset.code, NULLIF(LTRIM(RTRIM(x.nesl_asset_type)), '')) AS asset_type,
-    COALESCE(l_type.code, NULLIF(LTRIM(RTRIM(x.nesl_security_type)), '')) AS security_type,
-    COALESCE(l_cat.code, NULLIF(LTRIM(RTRIM(x.nesl_security_category)), '')) AS security_category,
+    NULLIF(LTRIM(RTRIM(x.nesl_type_of_charge_created)), '') AS charge_type,
+    NULLIF(LTRIM(RTRIM(x.nesl_asset_type)), '') AS asset_type,
+    NULLIF(LTRIM(RTRIM(x.nesl_security_type)), '') AS security_type,
+    NULLIF(LTRIM(RTRIM(x.nesl_security_category)), '') AS security_category,
     NULLIF(LTRIM(RTRIM(x.asset_id)), '') AS asset_id,
     NULLIF(LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(x.description_of_security, CHAR(13), ''), CHAR(10), ' '), ',', ''))),
            '') AS description,
@@ -689,15 +689,7 @@ SELECT
     x.source_row
 FROM automn.vw_commercial_sanction_ref s
 JOIN automn.stg_commercial_nesl_security x ON x.load_id = s.load_id
-     AND automn.fn_ref_key(x.sanction_reference_number) = s.ref_key
-LEFT JOIN automn.vw_ref_label l_charge ON l_charge.submission_type = 'COMMERCIAL' AND l_charge.code_list = 'nesl_charge_type'
-      AND l_charge.label_key = UPPER(LTRIM(RTRIM(x.nesl_type_of_charge_created)))
-LEFT JOIN automn.vw_ref_label l_asset ON l_asset.submission_type = 'COMMERCIAL' AND l_asset.code_list = 'nesl_asset_type'
-      AND l_asset.label_key = UPPER(LTRIM(RTRIM(x.nesl_asset_type)))
-LEFT JOIN automn.vw_ref_label l_type ON l_type.submission_type = 'COMMERCIAL' AND l_type.code_list = 'nesl_security_type'
-      AND l_type.label_key = UPPER(LTRIM(RTRIM(x.nesl_security_type)))
-LEFT JOIN automn.vw_ref_label l_cat ON l_cat.submission_type = 'COMMERCIAL' AND l_cat.code_list = 'nesl_security_category'
-      AND l_cat.label_key = UPPER(LTRIM(RTRIM(x.nesl_security_category)));
+     AND automn.fn_ref_key(x.sanction_reference_number) = s.ref_key;
 GO
 
 CREATE OR ALTER VIEW automn.vw_commercial_sanction_cheque_dishonour AS
