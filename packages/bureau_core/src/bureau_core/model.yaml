@@ -408,6 +408,8 @@ code_lists:
   business_category:
     description: Business category (size)
     codes:
+      MSME: MSME                         # owner 2026-12-06: the workbook's Business Category MSME and SME
+      SME: SME
       MICRO: Micro
       SMALL: Small
       MEDIUM: Medium

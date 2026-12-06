@@ -110,3 +110,22 @@ def test_llp_is_reported_as_partnership_in_the_commercial_file(engine):
             ).all()
         )
     assert rows["LLP"] == rows["PARTNERSHIP"] == "40"
+
+
+def test_msme_and_sme_have_their_own_rows_per_type(engine):
+    """Owner 2026-12-06: NeSL reference values are kept apart from the commercial file's, even when repeated."""
+    with engine.connect() as conn:
+        rows = {
+            (r.submission_type, r.code): r.output_code
+            for r in conn.execute(
+                select(T.submission_type, T.code, T.output_code).where(
+                    T.code_list == "business_category", T.code.in_(["MSME", "SME"])
+                )
+            )
+        }
+    assert rows == {
+        ("COMMERCIAL", "MSME"): "01",
+        ("COMMERCIAL", "SME"): "02",
+        ("NESL_COMMERCIAL", "MSME"): "MEDM",
+        ("NESL_COMMERCIAL", "SME"): "SMAL",
+    }

@@ -227,9 +227,11 @@
    "LARGE": "06",
    "MEDIUM": "05",
    "MICRO": "03",
+   "MSME": "01",
    "OTHERS": "07",
    "RETAIL": "08",
-   "SMALL": "04"
+   "SMALL": "04",
+   "SME": "02"
   },
   "country": {
    "AFGHANISTAN": "001",
