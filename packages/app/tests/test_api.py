@@ -456,6 +456,8 @@ def test_capture_and_remove(api, same_server, engine):
     api.post(f"{base}/exclude", kind="customer", keys="C00001")
     status, err = api.post(f"{base}/override", account_number=CLEAN_LOAN, field="days_past_due", value="4.5")
     assert status == 400 and "whole number" in err["error"]
+    status, err = api.post(f"{base}/override", account_number=CLEAN_LOAN, field="interest_due", value="1")
+    assert status == 400 and "Interest due cannot be overridden" in err["error"]  # a NeSL figure (step 4d)
     api.post(f"{base}/override", account_number=CLEAN_LOAN, field="days_past_due", value="45", reason="late")
     _, page = api.get(base)
     assert [a["status"] for a in page["adjustments"]] == ["WILL_APPLY"] * 5

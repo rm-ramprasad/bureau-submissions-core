@@ -170,6 +170,8 @@ def add_override(batch_id: str):
         field = OverrideField(b.get("field") or "")
     except ValueError:
         fail("Choose the field to override.")
+    if field not in OverrideField.for_type(row.submission_type):
+        fail(f"{field.label} cannot be overridden for {row.submission_type}.")
     account = (b.get("account_number") or "").strip()
     try:
         value = parse_override_value(field, str(b.get("value") or ""))

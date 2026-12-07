@@ -163,7 +163,7 @@ def findings(snapshot_id: int):
         filter=flt,
         page=page,
         pages=max(1, math.ceil(total / PAGE_SIZE)),
-        overridable=[f.value for f in OverrideField],
+        overridable=[f.value for f in OverrideField.for_type(snap.submission_type)],
     )
 
 
