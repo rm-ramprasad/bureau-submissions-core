@@ -3,6 +3,11 @@
 Every change to this type's rule and format files (`codes.yaml`, `excel_layout.yaml`, `layout.yaml`,
 `requirements.yaml`, `rules.yaml`) is a new version here, newest first (see commercial/CHANGES.md).
 
+## 2026.4 (2026-12-06) — checksum 195be302e187
+
+Messages only: a debt sub-type or security type that is not a NeSL value is written in the file as given (as the
+file builder does), not left blank.
+
 ## 2026.3 (2026-12-06) — checksum 3e5e114c8522
 
 Basic rule pack (step 4c): debtor PAN missing and loan number missing reject the loan; no Registered Office address,

@@ -471,3 +471,110 @@ def build(creditor: Creditor, as_of: date, accounts: Sequence[Account], codes: C
         if _dpd(acc) > DEFAULT_DPD:
             rows.append(_default_row(loan, acc))
     return NeslFile(rows, warnings, len(seen))
+
+
+# ---------------------------------------------------------------- from a validated snapshot (step 4e-1)
+# The NeSL procedure's column -> the snapshot's account column (sources.master SELECTION NESL_COMMERCIAL and
+# views/position.sql). The outstanding is current_balance (the net payoff amount), so an override of it reaches the file.
+SNAPSHOT_COLUMNS: dict[str, str] = {
+    "AccountNumber": "account_number", "sanctionrefno": "sanction_reference", "SanctionLimit": "sanctioned_amount",
+    "NetPayoffAmount": "current_balance", "TotalOverDue": "amount_overdue", "RBIODDays": "days_past_due",
+    "IsAccountClosed": "account_closed", "tenure": "repayment_tenure", "EMI": "emi_amount", "bu": "business_unit",
+    "FundType": "fund_type", "AUM": "principal_outstanding", "TotalInterestDue": "interest_due",
+    "BookedDelayedPaymentCharges": "charges_due", "security": "secured_status", "MaturityDateFormatted": "maturity_date",
+    "assetclass": "nesl_asset_class", "SMACategory": "sma_category", "RepaymentFrequency": "repayment_frequency_text",
+    "InterestRate": "rate_of_interest", "SanctionDateFormatted": "sanctioned_date",
+    "DisbursementDateFormatted": "date_opened", "NatureOfCredit": "nature_of_credit", "ProductName": "product_name",
+    "LendingArrangement": "lending_arrangement", "PhoneNo": "contact_phone", "Email": "contact_email",
+    "IndustryType": "industry_category", "NPAMarkingDateFormatted": "npa_date",
+    "LastRepaidAmount": "actual_payment_amount", "LastPaymentDateFormatted": "date_last_payment",
+}  # fmt: skip
+SECURITY_SOURCE = "NESL_SECURITY"
+
+
+def _value(row: Any, entity: str, column: str, data: Any, account_key: str | None) -> Any:
+    """A column of a snapshot row, unless validation dropped that field (REJECT_FIELD)."""
+    if data.drops.field_dropped(entity, row.row_id, column, account_key):
+        return None
+    return getattr(row, column, None)
+
+
+def from_snapshot(data: Any) -> list[Account]:
+    """The accounts of a validated NeSL snapshot (bureau_core.data.SnapshotData) as the builder takes them: only
+    ACCEPTED records, without the fields and rows validation dropped (REJECT_FIELD / REJECT_SEGMENT)."""
+    out: list[Account] = []
+    ids = data.children.get("party_identifier", {})
+    addresses = data.children.get("party_address", {})
+    guarantors = data.children.get("guarantor", {})
+    securities = data.children.get("security", {})
+    for account_key, party_key in data.accepted:
+        a, p = data.accounts[account_key], data.parties[party_key]
+
+        def acc(column: str, a: Any = a, k: str = account_key) -> Any:
+            return _value(a, "account", column, data, k)
+
+        def kept(entity: str, rows: Any, k: str = account_key) -> list[Any]:
+            return [r for r in rows if not data.drops.segment_dropped(entity, r.row_id, k)]
+
+        def first_id(*types: str, k: str = account_key, pk: str = party_key) -> str | None:
+            rows = kept("party_identifier", ids.get(pk, []), k)
+            for wanted in types:
+                for r in rows:
+                    number = _value(r, "party_identifier", "id_number", data, k)
+                    if r.id_type == wanted and number and str(number).strip():
+                        return str(number).strip()
+            return None
+
+        offices = [
+            r for r in kept("party_address", addresses.get(party_key, [])) if r.address_category == "REGISTERED_OFFICE"
+        ]
+        office = min(offices, key=lambda r: (r.priority is None, r.priority or 0, r.row_id)) if offices else None
+        borrower = Party(
+            full_name=_value(p, "party", "full_name", data, account_key),
+            legal_constitution=_value(p, "party", "legal_constitution", data, account_key),
+            business_category=_value(p, "party", "business_category", data, account_key),
+            incorporation_date=_value(p, "party", "incorporation_date", data, account_key),
+            birth_date=_value(p, "party", "birth_date", data, account_key),
+            pan=first_id("PAN"),
+            cin=first_id("COMPANY_REGISTRATION", "CIN"),
+            address_line_1=_value(office, "party_address", "address_line_1", data, account_key) if office else None,
+            pin_code=_value(office, "party_address", "pin_code", data, account_key) if office else None,
+        )
+
+        def g_party(g: Any, k: str = account_key) -> Party:
+            def v(c: str) -> Any:
+                return _value(g, "guarantor", c, data, k)
+
+            return Party(full_name=v("full_name"), business_category=v("business_category"),
+                         incorporation_date=v("incorporation_date"), birth_date=v("birth_date"), pan=v("pan"),
+                         cin=v("company_registration") or v("cin"), address_line_1=v("address_line_1"),
+                         pin_code=v("pin_code"))  # fmt: skip
+
+        def security(x: Any, k: str = account_key) -> Security:
+            def v(c: str) -> Any:
+                return _value(x, "security", c, data, k)
+
+            return Security(charge_created_date=v("charge_created_date"), charge_type=v("charge_type"),
+                            asset_type=v("asset_type"), security_type=v("security_type_text"),
+                            security_category=v("security_category"), asset_id=v("asset_id"),
+                            description=v("description"), security_value=v("security_value"),
+                            valuation_date=v("valuation_date"), roc_charge_id=v("roc_charge_id"),
+                            cersai_id=v("cersai_id"), remarks=v("remarks"))  # fmt: skip
+
+        sanction = Sanction(
+            reference=str(acc("sanction_reference") or ""),
+            borrower=borrower,
+            contact_person_name=acc("contact_person_name"),
+            creditor_rm_email=acc("creditor_rm_email"),
+            debt_subtype=acc("nesl_debt_subtype"),
+            suit_date=acc("suit_date"),
+            last_acknowledgement_date=acc("last_acknowledgement_date"),
+            guarantors=[g_party(g) for g in kept("guarantor", guarantors.get(account_key, []))],
+            securities=[
+                security(x) for x in kept("security", securities.get(account_key, []))
+                if x.security_source == SECURITY_SOURCE
+            ],
+            has_registered_office=office is not None,
+        )  # fmt: skip
+        out.append(Account({name: acc(column) for name, column in SNAPSHOT_COLUMNS.items()}, sanction))
+    return out
