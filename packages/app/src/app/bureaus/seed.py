@@ -29,6 +29,9 @@ PLACEHOLDERS = {
 }
 
 
+NESL_PLACEHOLDER = "NESL000001"  # replaced by the NBFC's PAN (Bureaus page; copied from the Admin setting if saved)
+
+
 def placeholder_profiles(tenant_id: str, tenant_no: int, short_name: str) -> list[BureauProfile]:
     """One profile per bureau and registered type. Consumer (the first type) keeps member IDs like CIB0000017; every
     other type gets a letter after the prefix, e.g. CIBC000017 for commercial (10 chars: TL.01, commercial HD.2).
@@ -36,6 +39,10 @@ def placeholder_profiles(tenant_id: str, tenant_no: int, short_name: str) -> lis
     out = []
     for st in T:
         d = descriptor(st)
+        if d.engine == "nesl":  # NeSL Commercial goes to NeSL only (owner 2026-12-06)
+            out.append(BureauProfile(tenant_id, B.NESL, st, "NeSL", NESL_PLACEHOLDER, short_name[:16], "",
+                                     d.default_file_name))  # fmt: skip
+            continue
         for bureau, (name, prefix, tag) in PLACEHOLDERS.items():
             first = st is T.CONSUMER
             member = f"{prefix}{tenant_no:07d}" if first else f"{prefix}{str(st)[0]}{tenant_no:06d}"
@@ -73,5 +80,18 @@ def seed_missing(repo: BureauRepository, tenant_id: str) -> int:
         if (p.bureau_code, p.submission_type) not in have
     ]
     for p in missing:
-        repo.upsert(p)
+        repo.upsert(_with_saved_creditor(repo, p) if p.bureau_code is B.NESL else p)
     return len(missing)
+
+
+def _with_saved_creditor(repo: BureauRepository, profile: BureauProfile) -> BureauProfile:
+    """A new NeSL profile takes the creditor details saved on the Admin page (step 3b) before they moved here."""
+    from dataclasses import replace
+
+    from app.configstore.settings import nesl_creditor
+
+    saved = nesl_creditor(repo.engine, profile.tenant_id)
+    if not saved:
+        return profile
+    return replace(profile, member_id=saved["pan"], creditor_name=saved["name"], gstin=saved["gstin"],
+                   billing_address=saved["billing_address"], contact_email=saved["email"])  # fmt: skip

@@ -69,11 +69,6 @@ def admin_settings():
             }
             for t in SubmissionType
         ],
-        nesl_creditor=client_settings.nesl_creditor(s.engine, tenant_id),
-        nesl_creditor_fields=[
-            {"name": k, "label": label, "max": longest}
-            for k, (label, longest) in client_settings.NESL_CREDITOR_FIELDS.items()
-        ],
     )
 
 
@@ -159,27 +154,3 @@ def save_data_source(submission_type: str):
     versioned(tenant_id, "DATA_SOURCE_CHANGED", f"data_source/{kind}", reason)
     label = "customer tables + account position (new)" if source == "master" else "source views (as before)"
     return message(f"{kind.title()}: new validations build their snapshot from the {label}.")
-
-
-@bp.post("/admin/nesl-creditor")
-@admin_only
-def save_nesl_creditor():
-    """The NBFC as creditor in the NeSL Commercial file (owner 2026-12-06): {name, pan, gstin, billing_address, email,
-    reason}. Applies to NeSL files made after the change."""
-    s, b = svc(), body()
-    tenant_id = _tenant_required("NeSL creditor")
-    try:
-        chosen = client_settings.check_nesl_creditor({k: b.get(k) for k in client_settings.NESL_CREDITOR_FIELDS})
-    except ValueError as exc:
-        fail(str(exc))
-    before = client_settings.nesl_creditor(s.engine, tenant_id)
-    if chosen == before:
-        return message("Nothing changed.")
-    reason = _reason()
-    client_settings.put(s.engine, tenant_id, "nesl_creditor", chosen, current_user())
-    audit.record(
-        s.engine, current_user(), "NESL_CREDITOR_CHANGED", tenant_id=tenant_id, target="nesl_creditor", reason=reason,
-        before=before, after=chosen,
-    )  # fmt: skip
-    versioned(tenant_id, "NESL_CREDITOR_CHANGED", "nesl_creditor", reason)
-    return message("NeSL creditor details saved. They apply to NeSL files made from now on.")

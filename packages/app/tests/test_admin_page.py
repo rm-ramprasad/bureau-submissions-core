@@ -27,8 +27,8 @@ def actions(engine) -> list[str]:
 
 def test_the_settings_page_lists_switches_and_cycles(api):
     status, data = api.get("/admin/settings")
-    assert status == 200 and [t["value"] for t in data["types"]] == ["CONSUMER", "COMMERCIAL", "MFI"]
-    assert data["bureaus"] == ["CIBIL", "CRIF_HIGHMARK", "EQUIFAX", "EXPERIAN"] and len(data["switches"]) == 12
+    assert status == 200 and [t["value"] for t in data["types"]] == ["CONSUMER", "COMMERCIAL", "NESL_COMMERCIAL", "MFI"]
+    assert data["bureaus"] == ["CIBIL", "CRIF_HIGHMARK", "EQUIFAX", "EXPERIAN", "NESL"] and len(data["switches"]) == 13
     assert all(s["is_active"] for s in data["switches"]) and all(c["enabled"] for c in data["cycles"])
     assert [c["value"] for c in data["cycles"]] == [c.value for c in ReportingCycle]
 
@@ -91,6 +91,7 @@ def test_the_data_source_is_switched_per_type_and_can_be_switched_back(api, engi
     assert [(d["submission_type"], d["source"]) for d in data["data_sources"]] == [
         ("CONSUMER", "views"),
         ("COMMERCIAL", "views"),
+        ("NESL_COMMERCIAL", "master"),  # always the customer tables (step 4b)
         ("MFI", "views"),
     ]
     path = "/admin/data-source/CONSUMER"
@@ -130,18 +131,11 @@ CREDITOR = {
 }
 
 
-def test_the_nesl_creditor_is_saved_checked_audited_and_versioned(api, engine):
+def test_the_admin_page_no_longer_holds_the_nesl_creditor(api):
+    """Step 4e-3: the creditor details moved to the NeSL profile (Bureaus page)."""
     _, data = api.get("/admin/settings")
-    assert data["nesl_creditor"] is None and [f["name"] for f in data["nesl_creditor_fields"]] == list(CREDITOR)
-    status, _ = api.post("/admin/nesl-creditor", **CREDITOR)
-    assert status == 400  # no reason
-    status, body = api.post("/admin/nesl-creditor", **CREDITOR, reason="NeSL go-live")
-    assert status == 200 and "saved" in body["message"]
-    saved = S.nesl_creditor(engine, "nbfc_001")
-    assert saved == CREDITOR | {"pan": "AAJCR6982L"}  # PAN in capitals
-    assert "NESL_CREDITOR_CHANGED" in actions(engine)
-    assert api.post("/admin/nesl-creditor", **saved, reason="again")[1]["message"] == "Nothing changed."
-    assert store.document(engine, "nbfc_001")["settings"]["nesl_creditor"] == saved
+    assert "nesl_creditor" not in data
+    assert api.post("/admin/nesl-creditor", **CREDITOR, reason="r")[0] in (404, 405)
 
 
 @pytest.mark.parametrize(
@@ -162,7 +156,7 @@ def test_a_wrong_nesl_creditor_is_refused_with_the_reason(change, message):
 
 
 def test_an_import_without_the_nesl_creditor_keeps_it(api, engine):
-    api.post("/admin/nesl-creditor", **CREDITOR, reason="go-live")
+    S.put(engine, "nbfc_001", "nesl_creditor", S.check_nesl_creditor(CREDITOR), "test")
     doc = store.document(engine, "nbfc_001")
     older = doc | {"settings": {k: v for k, v in doc["settings"].items() if k != "nesl_creditor"}}
     assert api.post("/config/import", document=older, reason="old file")[0] == 200

@@ -58,8 +58,8 @@ def test_the_azure_product_has_no_mfi(monkeypatch):
     monkeypatch.setenv("SUBMISSIONS_TYPE_PATH", "")
     types.reload()
     try:
-        assert [str(t) for t in SubmissionType] == ["CONSUMER", "COMMERCIAL"]
-        assert [d.submission_type for d in types.planned_types()] == ["NESL_COMMERCIAL"]
+        assert [str(t) for t in SubmissionType] == ["CONSUMER", "COMMERCIAL", "NESL_COMMERCIAL"]
+        assert types.planned_types() == []  # NeSL Commercial live from step 4e-3
         assert not (PRODUCT / "mfi").exists()
     finally:
         monkeypatch.undo()
@@ -67,15 +67,13 @@ def test_the_azure_product_has_no_mfi(monkeypatch):
 
 
 def test_the_product_types_come_from_their_folders():
-    assert [str(t) for t in SubmissionType] == ["CONSUMER", "COMMERCIAL", "MFI"]  # MFI from types/aws (tests only)
-    assert SubmissionType("CONSUMER") is SubmissionType.CONSUMER and "NESL_COMMERCIAL" not in SubmissionType
+    assert [str(t) for t in SubmissionType] == ["CONSUMER", "COMMERCIAL", "NESL_COMMERCIAL", "MFI"]  # MFI: types/aws
+    assert SubmissionType("CONSUMER") is SubmissionType.CONSUMER and "NESL_CONSUMER" not in SubmissionType
     with pytest.raises(ValueError, match="not a valid SubmissionType"):
-        SubmissionType("NESL_COMMERCIAL")
+        SubmissionType("NESL_CONSUMER")
     assert (descriptor("CONSUMER").engine, descriptor("COMMERCIAL").engine) == ("tudf", "delimited")
     assert descriptor("CONSUMER").header_tag_required and not descriptor("COMMERCIAL").header_tag_required
-    assert [(d.submission_type, d.label) for d in types.planned_types()] == [
-        ("NESL_COMMERCIAL", "NeSL Commercial")
-    ]  # MFI runs since ADR 0003 step 6
+    assert types.planned_types() == []  # MFI runs since ADR 0003 step 6, NeSL Commercial since step 4e-3
     assert repr(SubmissionType.CONSUMER) == "SubmissionType('CONSUMER')" and SubmissionType.CONSUMER.value == "CONSUMER"
 
 
@@ -110,7 +108,7 @@ def test_two_folders_for_one_type_are_refused(tmp_path, monkeypatch):
 
 
 def test_a_new_type_folder_works_end_to_end(sample, make_api, worker, engine, requests_repo, bureau_repo):  # noqa: F811
-    assert [str(t) for t in SubmissionType] == ["CONSUMER", "COMMERCIAL", "SAMPLE"]
+    assert [str(t) for t in SubmissionType] == ["CONSUMER", "COMMERCIAL", "NESL_COMMERCIAL", "SAMPLE"]
     seed_reference(engine)  # its code translations, as `migrate` seeds them
     seed_missing(bureau_repo, "nbfc_001")  # its bureau profiles, from the descriptor
     profile = bureau_repo.get("nbfc_001", B.CIBIL, sample)
@@ -128,13 +126,8 @@ def test_a_new_type_folder_works_end_to_end(sample, make_api, worker, engine, re
 
     api = make_api()
     listed = {t["value"]: t for t in api.get("/types")[1]["types"]}
-    assert list(listed) == ["CONSUMER", "COMMERCIAL", "SAMPLE", "NESL_COMMERCIAL"]  # planned types after the runnable
-    assert listed["NESL_COMMERCIAL"] == {
-        "value": "NESL_COMMERCIAL",
-        "label": "NeSL Commercial",
-        "enabled": False,
-        "planned": True,
-    }
+    assert list(listed) == ["CONSUMER", "COMMERCIAL", "NESL_COMMERCIAL", "SAMPLE"]  # in descriptor order
+    assert listed["NESL_COMMERCIAL"]["enabled"] and not listed["NESL_COMMERCIAL"].get("planned")
     assert listed["SAMPLE"]["file_label"] == "Sample file" and listed["SAMPLE"]["label"] == "Sample"
     assert listed["SAMPLE"]["enabled"] and listed["SAMPLE"]["record_noun"] == "Things"
 

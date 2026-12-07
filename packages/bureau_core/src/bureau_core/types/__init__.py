@@ -43,7 +43,7 @@ class Translation:
     active: bool = True
 
 
-ENGINES = ("tudf", "delimited")
+ENGINES = ("tudf", "delimited", "nesl")
 
 
 def type_dirs() -> list[Path]:

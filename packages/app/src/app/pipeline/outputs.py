@@ -167,7 +167,14 @@ def _workbook(sheets: dict[str, list[list]]) -> bytes:
 def _file_summary(content: bytes, name: str, bureau: BureauProfile, snapshot: Snapshot, delimiter: str) -> list[list]:
     """Read from the file itself: one line per segment, the tag is the first field."""
     lines = [ln for ln in content.decode("ascii", errors="replace").splitlines() if ln]
-    tags = Counter(ln.split(delimiter, 1)[0] for ln in lines)
+    head = lines[0].split(delimiter) if lines else []
+    if "RELTOCNTRCT" in head:  # NeSL: a header line, then one line per row kind (creditor, Debtor, loandtls ...)
+        import csv
+
+        at = head.index("RELTOCNTRCT")
+        tags = Counter(r[at] if len(r) > at else "" for r in csv.reader(lines[1:]))
+    else:
+        tags = Counter(ln.split(delimiter, 1)[0] for ln in lines)
     rows: list[list] = [
         ["Item", "Value"],
         ["File", name],
@@ -245,12 +252,18 @@ def generate_file_with_review(
         )
     engine, folder = services.app_engine, f"{tenant.tenant_id}/{request.batch_id}"
     submission_type = str(request.submission_type)
-    layout = yaml.safe_load(type_definition(submission_type).path("layout.yaml").read_text(encoding="utf-8"))
-    delimiter = (layout.get("encoding") or {}).get("delimiter", "|")
+    layout_file = type_definition(submission_type).path("layout.yaml")
+    layout = yaml.safe_load(layout_file.read_text(encoding="utf-8")) if layout_file.exists() else {}
+    delimiter = (layout.get("encoding") or {}).get("delimiter", "|" if layout else ",")  # NeSL: CSV, no layout.yaml
+    # the file's number in the month ({seq:03d}, NeSL): every bureau file of this NBFC, type and bureau counts
+    seq = outputfiles.next_sequence(engine, tenant.tenant_id, submission_type, str(bureau.bureau_code),
+                                    snapshot.as_of_date)  # fmt: skip
     several = len(outputs) > 1 or outputs[0][0] is not None
     named = []
     for key, content, stats in outputs:
-        name = bureau.file_name(created, snapshot.as_of_date, request.reporting_cycle, file=key if several else None)
+        name = bureau.file_name(
+            created, snapshot.as_of_date, request.reporting_cycle, file=key if several else None, seq=seq
+        )
         if Path(name).name != name:
             raise ValueError(f"File name {name!r} from the bureau profile must not contain a path")
         named.append((key, name, content, stats))
