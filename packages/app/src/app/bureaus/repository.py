@@ -58,6 +58,10 @@ class BureauRepository:
             header_segment_tag=profile.header_segment_tag,
             file_name_pattern=profile.file_name_pattern,
             is_active=profile.is_active,
+            creditor_name=profile.creditor_name,
+            gstin=profile.gstin,
+            billing_address=profile.billing_address,
+            contact_email=profile.contact_email,
             updated_at=self.clock(),
         )
         key = (

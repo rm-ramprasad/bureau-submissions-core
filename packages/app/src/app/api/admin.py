@@ -22,11 +22,13 @@ from app.api.config import versioned
 from app.enums import (
     ReportingCycle,
 )
+from bureau_core.enums import BureauCode
 from bureau_core.types import descriptor
 from canonical.db import utcnow
 
 # ---------------------------------------------------------------- audit
 # ---------------------------------------------------------------- bureau profiles (admin)
+CREDITOR_FIELDS = ("creditor_name", "gstin", "billing_address", "contact_email")  # NeSL profile (migration 033)
 PLACEHOLDER_MEMBER = re.compile(r"^(EXP|CIB|CRF|EQF)C?\d{6,7}$")  # the seed's dummy member IDs
 FILE_NAME_FORBIDDEN = re.compile(r'[\\/:*?"<>|]')  # outside the {placeholders}
 
@@ -49,6 +51,8 @@ def _profile_json(p) -> dict:
         "is_active": p.is_active,
         "example_file_name": example,
         "placeholder": bool(PLACEHOLDER_MEMBER.match(p.member_id or "")),
+        **{f: getattr(p, f) for f in CREDITOR_FIELDS},
+        "creditor_ready": p.creditor() is not None if p.bureau_code == BureauCode.NESL else None,
     }
 
 
@@ -92,8 +96,25 @@ def save_bureau_profile(submission_type: str, bureau_code: str):
         fail(f"Header tag: required for {descriptor(current.submission_type).label.lower()} files.")
     if not pattern or len(pattern) > 200 or FILE_NAME_FORBIDDEN.search(re.sub(r"\{[^}]*\}", "", pattern)):
         fail(r'File name pattern: up to 200 characters, without \ / : * ? " < > |.')
+    creditor: dict[str, str | None] = {f: getattr(current, f) for f in CREDITOR_FIELDS}
+    if current.bureau_code == BureauCode.NESL:  # the creditor row: PAN = member ID (owner 2026-12-06)
+        from app.configstore.settings import check_nesl_creditor
+
+        given = {"name": b.get("creditor_name"), "pan": member_id, "gstin": b.get("gstin"),
+                 "billing_address": b.get("billing_address"), "email": b.get("contact_email")}  # fmt: skip
+        try:
+            checked = check_nesl_creditor(given)
+        except ValueError as exc:
+            fail(str(exc).replace("PAN", "Member ID (PAN)", 1) if str(exc).startswith("PAN") else str(exc))
+        member_id = checked["pan"]
+        creditor = {"creditor_name": checked["name"], "gstin": checked["gstin"],
+                    "billing_address": checked["billing_address"], "contact_email": checked["email"]}  # fmt: skip
     updated = replace(
         current,
+        creditor_name=creditor["creditor_name"],
+        gstin=creditor["gstin"],
+        billing_address=creditor["billing_address"],
+        contact_email=creditor["contact_email"],
         member_id=member_id,
         member_short_name=short_name,
         header_segment_tag=tag,
@@ -108,7 +129,14 @@ def save_bureau_profile(submission_type: str, bureau_code: str):
         s.bureaus.upsert(updated)
     except InvalidFileNamePatternError as exc:
         fail(str(exc))
-    fields = ("member_id", "member_short_name", "header_segment_tag", "file_name_pattern", "is_active")
+    fields = (
+        "member_id",
+        "member_short_name",
+        "header_segment_tag",
+        "file_name_pattern",
+        "is_active",
+        *CREDITOR_FIELDS,
+    )
     audit.record(
         s.engine,
         current_user(),

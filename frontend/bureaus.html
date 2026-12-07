@@ -35,8 +35,8 @@
       <div class="table-wrap"><table class="bureaus">
         <thead><tr><th>Bureau</th><th>Member ID</th><th>Member short name</th><th x-show="F.type(type).header_tag_required">Header tag</th>
           <th>File name pattern</th><th>Active</th><th x-show="canEdit()"></th></tr></thead>
-        <tbody>
-          <template x-for="p in profiles(type)" :key="key(p)">
+        <template x-for="p in profiles(type)" :key="key(p)">
+          <tbody>
             <tr :class="!p.is_active && 'off'">
               <td><strong x-text="p.display_name"></strong>
                 <div><span class="badge b-WARN" x-show="p.placeholder">Placeholder</span></div></td>
@@ -60,8 +60,18 @@
                 <input type="text" x-model="edit[key(p)].reason" placeholder="Reason for the change" maxlength="500" size="20">
                 <button class="small" @click="save(p)" :disabled="busy || !changed(p)">Save</button></div></td>
             </tr>
-          </template>
-        </tbody>
+            <tr x-show="p.bureau_code === 'NESL'" :class="!p.is_active && 'off'">
+              <td colspan="7"><div class="row">
+                <span class="muted">Creditor row of the NeSL file (the member ID is the PAN):</span>
+                <span class="badge b-WARN" x-show="p.creditor_ready === false">Incomplete</span>
+                <template x-for="f in creditorFields" :key="f.key">
+                  <label><span x-text="f.label"></span>
+                    <input type="text" x-show="canEdit()" x-model="edit[key(p)][f.key]" :maxlength="f.max" :size="f.size">
+                    <span x-show="!canEdit()" x-text="p[f.key] || '—'"></span></label>
+                </template></div></td>
+            </tr>
+          </tbody>
+        </template>
       </table></div>
     </div>
   </template>
@@ -73,6 +83,7 @@
       <dt>Member short name</dt><dd>The NBFC's short name in the file header (up to 16 characters).</dd>
       <dt>Header tag</dt><dd>Types that need one (consumer): the header segment tag the bureau expects (for example TUDF for CIBIL).</dd>
       <dt>File name pattern</dt><dd>How the file is named. Fields in braces are filled in: the member ID, the bureau, the cycle, the as-of date and the creation date and time.</dd>
+      <dt>NeSL creditor</dt><dd>NeSL only: the NBFC's name, GSTIN, billing address and e-mail for the creditor row of the file. The member ID is the NBFC's PAN; {seq:03d} in the file name is the file's number in the month (001, 002 …).</dd>
       <dt>Active</dt><dd>Only active bureaus are offered when generating files.</dd>
     </dl>
   </div>

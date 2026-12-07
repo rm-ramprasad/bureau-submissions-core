@@ -23,9 +23,10 @@ from app_helpers import GOLDEN
 from sqlalchemy import Column, Date, Integer, MetaData, Numeric, String, Table, func, insert, select
 from test_worker_golden import GOLDEN_FILES, worker  # noqa: F401  (fixture)
 
-from app.enums import BureauCode, ReportingCycle, RunMode
+from app.enums import ReportingCycle, RunMode
 from app.validation.run import store_result
 from bureau_core.contract import ValidationResult
+from bureau_core.enums import CREDIT_BUREAUS
 from canonical.master.apply import apply_upload, ref_key
 from canonical.master.tables import dm_sanction, dm_sanction_account
 from canonical.position import POSITION_COLUMNS, VIEW
@@ -260,7 +261,7 @@ def _generate(w, engine, sid: int, submission_type: str, result: ValidationResul
         store_result(conn, sid, submission_type, result)
     SnapshotRepository(engine).mark_validated(sid)
     b = w.requests.create_batch(
-        "nbfc_001", AS_OF, RunMode.GENERATE, [submission_type], list(BureauCode),
+        "nbfc_001", AS_OF, RunMode.GENERATE, [submission_type], list(CREDIT_BUREAUS),
         reporting_cycle=ReportingCycle.MONTH_END, snapshot_id=sid,
     )  # fmt: skip
     w.run_once()
@@ -283,7 +284,7 @@ def test_the_master_snapshot_writes_the_golden_files(engine, worker, name):  # n
     kind = batch["submission_type"]
     validate_snapshot(engine, SnapshotRepository(engine), sid, load_rule_set(engine, "nbfc_001", kind))
     b = worker.requests.create_batch(
-        "nbfc_001", AS_OF, RunMode.GENERATE, [kind], list(BureauCode),
+        "nbfc_001", AS_OF, RunMode.GENERATE, [kind], list(CREDIT_BUREAUS),
         reporting_cycle=ReportingCycle.MONTH_END, snapshot_id=sid,
     )  # fmt: skip
     worker.run_once()

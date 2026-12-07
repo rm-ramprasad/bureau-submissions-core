@@ -47,6 +47,7 @@ MIGRATIONS = [
     "030_nesl_customer_fields",
     "031_lms_cr_nesl_commercial",
     "032_nesl_snapshot_columns",
+    "033_nesl_bureau_profile",
 ]
 
 

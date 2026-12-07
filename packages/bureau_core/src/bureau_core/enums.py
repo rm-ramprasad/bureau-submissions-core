@@ -88,6 +88,11 @@ class BureauCode(StrEnum):
     CIBIL = "CIBIL"
     CRIF_HIGHMARK = "CRIF_HIGHMARK"
     EQUIFAX = "EQUIFAX"
+    NESL = "NESL"  # NeSL (information utility), NeSL Commercial (owner 2026-12-06)
+
+
+# The credit bureaus (consumer and commercial files); NeSL receives only its own type
+CREDIT_BUREAUS = tuple(b for b in BureauCode if b is not BureauCode.NESL)
 
 
 class ReportingCycle(StrEnum):

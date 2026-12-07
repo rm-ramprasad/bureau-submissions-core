@@ -6,6 +6,12 @@ document.addEventListener("alpine:init", () => {
     data: null,
     edit: {},            // "<type>/<bureau>" -> the values being edited
     busy: false,
+    creditorFields: [                                               // NeSL profile only (step 4e-2)
+      { key: "creditor_name", label: "Creditor name", max: 200, size: 24 },
+      { key: "gstin", label: "GSTIN", max: 15, size: 16 },
+      { key: "billing_address", label: "Billing address", max: 500, size: 32 },
+      { key: "contact_email", label: "E-mail", max: 100, size: 22 },
+    ],
 
     init() { this.load(); },
 
@@ -26,7 +32,8 @@ document.addEventListener("alpine:init", () => {
     profiles(type) { return this.data.profiles.filter((p) => p.submission_type === type); },
     changed(p) {
       const e = this.edit[this.key(p)];
-      return ["member_id", "member_short_name", "header_segment_tag", "file_name_pattern", "is_active"]
+      return ["member_id", "member_short_name", "header_segment_tag", "file_name_pattern", "is_active",
+              "creditor_name", "gstin", "billing_address", "contact_email"]
         .some((f) => (e[f] ?? "") !== (p[f] ?? ""));
     },
 
@@ -38,6 +45,8 @@ document.addEventListener("alpine:init", () => {
       return (e.file_name_pattern || "")
         .replaceAll("{member_id}", e.member_id || "").replaceAll("{bureau}", e.bureau_code)
         .replaceAll("{cycle}", "ME").replaceAll("{as_of:%d%m%Y}", dmy(asOf))
+        .replaceAll("{as_of:%m%d%Y}", two(asOf.getMonth() + 1) + two(asOf.getDate()) + asOf.getFullYear())
+        .replaceAll("{seq:03d}", "001")
         .replaceAll("{created:%d%m%Y}", dmy(now))
         .replaceAll("{created:%H%M%S}", two(now.getHours()) + two(now.getMinutes()) + two(now.getSeconds()));
     },
