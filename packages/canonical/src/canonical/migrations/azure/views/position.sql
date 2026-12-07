@@ -233,11 +233,100 @@ FROM (SELECT y.*,
 WHERE x.rn = 1;
 GO
 
+-- ---------------------------------------------------------------- A3: NeSL Commercial LMS procedure
+-- NeSL Commercial (owner 2026-12-06, step 4b): dbo.usp_GetNeSLSubmissionCR, fetched per month-end into
+-- automn.lms_cr_nesl_commercial (canonical/lms_cr.py, migration 031): its accounts in the contract (lms_type
+-- NESL_COMMERCIAL: only the NeSL request reads them), sanction_number = the key of its sanctionrefno. The procedure's
+-- NeSL-only fields are in vw_pos_nesl_commercial_detail below.
+CREATE OR ALTER VIEW automn.vw_pos_lms_nesl_commercial AS
+SELECT
+    CAST(v.AccountNumber AS VARCHAR(50)) AS account_number,
+    CAST(automn.fn_ref_key(v.sanctionrefno) AS VARCHAR(50)) AS sanction_number,
+    CAST(v.TransactionDate AS DATE) AS as_of_date,
+    CAST(v.NetPayoffAmount AS DECIMAL(20, 2)) AS current_balance,
+    CAST(v.TotalOverDue AS DECIMAL(20, 2)) AS amount_overdue,
+    CAST(v.RBIODDays AS INT) AS days_past_due,
+    CAST(NULL AS VARCHAR(40)) AS asset_classification,
+    CAST(NULL AS DATE) AS asset_classification_date,
+    CAST(NULL AS VARCHAR(40)) AS credit_facility_status,
+    CAST(NULL AS DATE) AS status_date,
+    CAST(v.LastPaymentDate AS DATE) AS date_last_payment,
+    CAST(v.LastRepaidAmount AS DECIMAL(20, 2)) AS actual_payment_amount,
+    CAST(CASE WHEN v.IsAccountClosed = 'Yes' THEN v.AcClosedDate END AS DATE) AS date_closed,
+    CAST(NULL AS DATE) AS date_reported,
+    CAST(v.SanctionLimit AS DECIMAL(20, 2)) AS high_credit_amount,
+    CAST(NULL AS DECIMAL(20, 2)) AS credit_limit,
+    CAST(NULL AS DECIMAL(20, 2)) AS cash_limit,
+    CAST(NULL AS DECIMAL(20, 2)) AS drawing_power,
+    CAST(NULL AS DECIMAL(20, 2)) AS overdue_bucket_1,
+    CAST(NULL AS DECIMAL(20, 2)) AS overdue_bucket_2,
+    CAST(NULL AS DECIMAL(20, 2)) AS overdue_bucket_3,
+    CAST(NULL AS DECIMAL(20, 2)) AS overdue_bucket_4,
+    CAST(NULL AS DECIMAL(20, 2)) AS overdue_bucket_5,
+    CAST(NULL AS DECIMAL(20, 2)) AS written_off_total,
+    CAST(NULL AS DECIMAL(20, 2)) AS written_off_principal,
+    CAST(NULL AS DECIMAL(20, 2)) AS settlement_amount,
+    CAST(NULL AS DECIMAL(20, 2)) AS npa_contracts_amount,
+    CAST(NULL AS DATE) AS wilful_default_date,
+    CAST(NULL AS DECIMAL(20, 2)) AS ufce_amount,
+    CAST(NULL AS DATE) AS ufce_date,
+    CAST(v.disbursementdate AS DATE) AS date_opened,
+    CAST(v.SanctionLimit AS DECIMAL(20, 2)) AS sanctioned_amount,
+    CAST('INR' AS VARCHAR(40)) AS currency,
+    CAST(v.InterestRate AS DECIMAL(20, 4)) AS rate_of_interest,
+    CAST(v.tenure AS INT) AS repayment_tenure,
+    CAST(v.EMI AS DECIMAL(20, 2)) AS emi_amount,
+    CAST(v.MaturityDate AS DATE) AS maturity_date,
+    CAST(NULL AS DATE) AS renewal_date,
+    CAST(NULL AS VARCHAR(50)) AS previous_account_number,
+    CAST(NULL AS DECIMAL(20, 2)) AS restructured_notional_amount,
+    CAST(NULL AS VARCHAR(40)) AS restructuring_reason,
+    CAST(NULL AS VARCHAR(40)) AS security_coverage,
+    CAST(NULL AS VARCHAR(40)) AS guarantee_coverage,
+    CAST(NULL AS VARCHAR(200)) AS other_lenders,
+    CAST(NULL AS VARCHAR(50)) AS dispute_id,
+    CAST(NULL AS VARCHAR(40)) AS remark,
+    CAST('VIEW' AS VARCHAR(10)) AS source,
+    CAST(NULL AS BIGINT) AS source_load_id,
+    CAST('NESL_COMMERCIAL' AS VARCHAR(20)) AS lms_type
+FROM automn.lms_cr_nesl_commercial v;
+GO
+
+-- The NeSL procedure's own fields per account and date (read with the NeSL request's accounts, sources/master.py).
+CREATE OR ALTER VIEW automn.vw_pos_nesl_commercial_detail AS
+SELECT
+    CAST(v.AccountNumber AS VARCHAR(50)) AS account_number,
+    CAST(v.TransactionDate AS DATE) AS as_of_date,
+    CAST(v.sanctionrefno AS VARCHAR(100)) AS sanction_reference,
+    CAST(v.ProductName AS VARCHAR(255)) AS product_name,
+    CAST(v.NatureOfCredit AS VARCHAR(20)) AS nature_of_credit,
+    CAST(v.LendingArrangement AS VARCHAR(40)) AS lending_arrangement,
+    CAST(v.FundType AS VARCHAR(20)) AS fund_type,
+    CAST(v.bu AS VARCHAR(40)) AS business_unit,
+    CAST(v.security AS VARCHAR(20)) AS secured_status,
+    CAST(v.AUM AS DECIMAL(20, 2)) AS principal_outstanding,
+    CAST(v.NetPayoffAmount AS DECIMAL(20, 2)) AS net_payoff_amount,
+    CAST(v.TotalInterestDue AS DECIMAL(20, 2)) AS interest_due,
+    CAST(v.BookedDelayedPaymentCharges AS DECIMAL(20, 2)) AS charges_due,
+    CAST(v.IsAccountClosed AS VARCHAR(3)) AS account_closed,
+    CAST(v.NPAMarkingDate AS DATE) AS npa_date,
+    CAST(v.assetclass AS VARCHAR(4)) AS nesl_asset_class,
+    CAST(v.SMACategory AS VARCHAR(4)) AS sma_category,
+    CAST(v.RepaymentFrequency AS VARCHAR(20)) AS repayment_frequency_text,
+    CAST(v.IndustryType AS VARCHAR(4)) AS industry_category,
+    CAST(v.Email AS VARCHAR(255)) AS contact_email,
+    CAST(v.PhoneNo AS VARCHAR(255)) AS contact_phone,
+    CAST(v.sanctiondate AS DATE) AS sanctioned_date
+FROM automn.lms_cr_nesl_commercial v;
+GO
+
 -- ---------------------------------------------------------------- the contract the extract reads
 CREATE OR ALTER VIEW automn.vw_pos_account_position AS
 SELECT * FROM automn.vw_pos_lms_consumer
 UNION ALL
 SELECT * FROM automn.vw_pos_lms_commercial
+UNION ALL
+SELECT * FROM automn.vw_pos_lms_nesl_commercial
 UNION ALL
 SELECT * FROM automn.vw_pos_upload;
 GO

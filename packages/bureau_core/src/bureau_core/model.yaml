@@ -1217,6 +1217,31 @@ entities:
       insurance_indicator:      {type: code, code_list: yes_no}
       insurance_type:           {type: code, code_list: insurance_type}
       sum_assured:              {type: decimal}
+      # NeSL Commercial (owner 2026-12-06, step 4b): the NeSL LMS procedure's loan details and the sanction's NeSL
+      # fields (Sanction sheet), per account. Empty for the other types.
+      sanction_reference:       {type: string, length: 100, description: Sanction Reference Number as the LMS has it}
+      product_name:             {type: string, length: 255}
+      nature_of_credit:         {type: string, length: 20, description: "NeSL: Financial / Operational"}
+      lending_arrangement:      {type: string, length: 40, description: "NeSL: MBA, Consortium, Sole Banking ..."}
+      fund_type:                {type: string, length: 20, description: "NeSL: Funded / Non Fund"}
+      business_unit:            {type: string, length: 40}
+      secured_status:           {type: string, length: 20, description: "NeSL: Secured / Unsecured"}
+      principal_outstanding:    {type: decimal, description: Principal outstanding (AUM)}
+      net_payoff_amount:        {type: decimal, description: Total outstanding to close the loan}
+      interest_due:             {type: decimal}
+      charges_due:              {type: decimal, description: Booked delayed payment charges}
+      account_closed:           {type: string, length: 3, description: "The LMS's Yes / No"}
+      npa_date:                 {type: date, description: Date classified as NPA}
+      nesl_asset_class:         {type: string, length: 4, description: "NeSL asset class as the LMS gives it (STND, SUBS, D1 ...)"}
+      sma_category:             {type: string, length: 4}
+      repayment_frequency_text: {type: string, length: 20, description: "The LMS's words (Monthly ...)"}
+      industry_category:        {type: string, length: 4, description: NeSL industry category (NIC section letter)}
+      contact_email:            {type: string, length: 255, description: The borrower's e-mail in the LMS}
+      contact_phone:            {type: string, length: 255, description: The borrower's phone in the LMS}
+      contact_person_name:      {type: string, length: 100, description: Sanction sheet}
+      creditor_rm_email:        {type: string, length: 100, description: Sanction sheet}
+      nesl_debt_subtype:        {type: string, length: 40, description: "Sanction sheet, as written (Term loans ...)"}
+      last_acknowledgement_date: {type: date, description: Sanction sheet}
 
   account_holder:
     table: c_account_holder
@@ -1347,6 +1372,19 @@ entities:
       security_type:            {type: code, code_list: security_type}
       security_classification:  {type: code, code_list: security_classification}
       valuation_date:           {type: date}
+      # One entity for both security sheets (owner 2026-12-06, option 1): the rows are not paired. security_source
+      # says which sheet a row came from: blank = SS (the commercial file reads these), NESL_SECURITY = the NeSL file.
+      security_source:          {type: string, length: 20}
+      charge_created_date:      {type: date, description: NeSL_Security}
+      charge_type:              {type: string, length: 40, description: "NeSL_Security, as written (Hypothecation ...)"}
+      asset_type:               {type: string, length: 40, description: "NeSL_Security, as written (Movable ...)"}
+      security_type_text:       {type: string, length: 100, description: "NeSL_Security type, as written"}
+      security_category:        {type: string, length: 40, description: "NeSL_Security, as written (Primary ...)"}
+      asset_id:                 {type: string, length: 100}
+      description:              {type: string, length: 1000}
+      roc_charge_id:            {type: string, length: 50}
+      cersai_id:                {type: string, length: 50}
+      remarks:                  {type: string, length: 300}
 
   cheque_dishonour:
     table: c_cheque_dishonour
