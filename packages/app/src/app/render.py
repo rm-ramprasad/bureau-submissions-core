@@ -139,3 +139,31 @@ def build_excel(
     if layout is None:
         raise ValueError(f"{submission_type} has no Excel layout (bureau_core/types/<type>/excel_layout.yaml)")
     return workbook(engine, snapshot_id, bureau, layout, extra_sheets)
+
+
+# NeSL Commercial (step 4e-1): the rows the NeSL file takes besides the party and the account
+_NESL_CHILDREN = SimpleNamespace(
+    segments=[
+        SimpleNamespace(rows="party_identifier", by="party_key"),
+        SimpleNamespace(rows="party_address", by="party_key"),
+        SimpleNamespace(rows="guarantor", by="account_key"),
+        SimpleNamespace(rows="security", by="account_key"),
+    ]
+)
+
+
+def nesl_file(engine: Engine, snapshot_id: int, as_of_date: date, creditor: Any) -> tuple[bytes, FileStats, list[Any]]:
+    """The NeSL Commercial file (bureau_core.formats.nesl) from a validated snapshot: (content, stats, warnings).
+    Codes as frozen at validation; the workbook words of the NeSL lists from the labels (ref_code_translation)."""
+    from bureau_core.formats import nesl
+    from sources.nesl import load_codes
+
+    with engine.connect() as conn:
+        data = load_snapshot(conn, snapshot_id, _NESL_CHILDREN)
+        frozen = snapshot_translations(conn, snapshot_id)
+    codes = nesl.Codes(frozen, load_codes(engine).labels)
+    built = nesl.build(creditor, as_of_date, nesl.from_snapshot(data), codes)
+    stats = FileStats(
+        len(data.accepted) + data.rejected, built.loan_count, data.rejected, len(data.accepted) - built.loan_count
+    )
+    return built.to_csv(), stats, built.warnings

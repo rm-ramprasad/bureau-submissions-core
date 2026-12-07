@@ -74,7 +74,7 @@ rules:
     entity: account
     field: nesl_debt_subtype
     outcome: WARN
-    message: NeSL debt sub-type is not one of the NeSL values (Form C). It is left blank in the file
+    message: NeSL debt sub-type is not one of the NeSL values (Form C). It is written in the file as given
     sql: |
       SELECT a.row_id, a.account_key, NULL AS party_key, a.nesl_debt_subtype AS value
       FROM automn.c_account a
@@ -99,7 +99,7 @@ rules:
     entity: security
     field: security_type_text
     outcome: WARN
-    message: Security type is not one of the NeSL values (Form C T7). It is left blank in the file
+    message: Security type is not one of the NeSL values (Form C T7). It is written in the file as given
     sql: |
       SELECT s.row_id, s.account_key, NULL AS party_key, s.security_type_text AS value
       FROM automn.c_security s
