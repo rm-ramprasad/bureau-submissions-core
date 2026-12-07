@@ -267,3 +267,23 @@ def test_every_entity_can_carry_adjustments():
     for entity, definition in MODEL.entities.items():
         sql = final_select(entity, "SELECT 1", [c.name for c in definition.columns])
         assert "NOT EXISTS" in sql or "NOT ((" in sql or entity == "borrower_group", entity
+
+
+def test_each_type_overrides_the_figures_its_file_reports():
+    """NeSL Commercial (owner 2026-12-06, step 4d): exceptions on NeSL too, with its own figures."""
+    assert F.for_type("COMMERCIAL") == F.for_type("CONSUMER") == (
+        F.DAYS_PAST_DUE, F.CURRENT_BALANCE, F.AMOUNT_OVERDUE, F.SETTLEMENT_AMOUNT
+    )  # fmt: skip
+    assert F.for_type("NESL_COMMERCIAL") == (
+        F.DAYS_PAST_DUE, F.CURRENT_BALANCE, F.AMOUNT_OVERDUE, F.PRINCIPAL_OUTSTANDING, F.INTEREST_DUE, F.CHARGES_DUE
+    )  # fmt: skip
+
+
+def test_a_nesl_figure_override_reaches_the_snapshot(views, requests_repo, adjustments):
+    scope = draft(requests_repo)
+    adjustments.add_override(scope, "A1", F.PRINCIPAL_OUTSTANDING, Decimal("12.50"), None, "u")
+    sid = extract(views, scope).snapshot_id
+    t = ENTITY_TABLES["account"]
+    with views.connect() as conn:
+        got = dict(conn.execute(select(t.c.account_key, t.c.principal_outstanding).where(t.c.snapshot_id == sid)).all())
+    assert got["A1"] == Decimal("12.50") and got["A3"] is None

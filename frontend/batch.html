@@ -227,7 +227,7 @@
                   <div class="row">
                     <div><label for="field">Field</label>
                       <select id="field" required x-model="ov.field">
-                        <template x-for="f in $store.app.meta?.override_fields || []" :key="f.value">
+                        <template x-for="f in ($store.app.meta?.override_fields_by_type || {})[type] || $store.app.meta?.override_fields || []" :key="f.value">
                           <option :value="f.value" x-text="f.label" :selected="f.value === ov.field"></option>
                         </template>
                       </select></div>

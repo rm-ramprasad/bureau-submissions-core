@@ -118,7 +118,10 @@ def meta():
         statuses=options(BatchStatus),
         modes=options(RunMode),
         outcomes=results.OUTCOME_ORDER,
-        override_fields=options(OverrideField),
+        override_fields=[{"value": f.value, "label": f.label} for f in OverrideField.for_type("")],
+        override_fields_by_type={
+            str(t): [{"value": f.value, "label": f.label} for f in OverrideField.for_type(t)] for t in offered
+        },
         default_as_of=dates[0] if dates else last_month_end(),
         as_of_dates=[
             {
