@@ -1,5 +1,9 @@
-# NeSL Commercial: required canonical columns are added with the file builder (step 4).
+# NeSL Commercial (Form C v2.5, step 4c): canonical columns the NeSL file needs. Each becomes a generated REQUIRED
+# rule (types/nesl_commercial/rules.yaml). The PAN is checked by NESL.DEBTOR.PAN_MISSING.
 
 submission_type: NESL_COMMERCIAL
 
-required: {}
+required:
+  party: [party_key, full_name]
+  account: [account_key, account_number]
+  account_holder: [account_key, party_key]

@@ -1,0 +1,110 @@
+# Built-in validation rules: NeSL Commercial (Form C v2.5), step 4c (owner 2026-12-06).
+#
+# Same engine and rule kinds as commercial (see types/commercial/rules.yaml). Outcomes, enabling and parameters are
+# set per NBFC on the Rules page (validation_policy), never by editing this file. These are the basic checks until
+# the owner's NeSL rule list arrives; the list will be added here as new pack versions.
+#
+# One record = one loan account (LOANNO) x its borrower, as for commercial. The NeSL snapshot holds only sanctions
+# marked NeSL; its securities are the NeSL_Security rows (security_source NESL_SECURITY).
+# Debt sub-type and security type are written in the workbook as text: they are checked against the labels of the
+# NESL_COMMERCIAL translations (ref_code_translation.label, filled per client), as the file builder reads them.
+
+pack: NESL-C-2.5
+submission_type: NESL_COMMERCIAL
+rule_prefix: NESL.                     # built-in rule IDs: NESL.<segment>.<NAME>; custom rules may not use it
+
+segments: {party: DEBTOR, party_identifier: DEBTOR, party_address: DEBTOR, account: LOAN, account_holder: LOAN,
+           guarantor: GUARANTOR, security: SECURITY}
+
+categories:
+  - {key: BORROWER,  label: Debtor,           segments: [DEBTOR]}
+  - {key: RELATED,   label: Guarantors,       segments: [GUARANTOR]}
+  - {key: FACILITY,  label: Loan & security,  segments: [LOAN, SECURITY]}
+custom_category: {key: CUSTOM, label: NBFC-specific checks}
+default_category: FACILITY
+
+# The record decision of commercial (facility x borrower). NeSL needs no relationship (RS) and checks the PAN itself
+# (NESL.DEBTOR.PAN_MISSING), so the cascade's identifier, address and relationship checks are not used: the rule ids
+# below are not defined in this pack.
+cascade:
+  name: facility_borrower_minimums
+  settings:
+    no_identifier_rule: NESL.UNUSED.NO_IDENTIFIER
+    no_valid_address_rule: NESL.UNUSED.NO_VALID_ADDRESS
+    no_relationship_rule: NESL.UNUSED.NO_RELATIONSHIP
+    relationship_optional_group: relationship_optional_credit_type
+
+generated:
+  required_outcome:
+    party: REJECT_RECORD
+    account: REJECT_RECORD
+    account_holder: REJECT_RECORD
+    guarantor: REJECT_SEGMENT
+    security: REJECT_SEGMENT
+  enum_outcome_default: REJECT_FIELD
+
+parameters: []
+
+rules:
+  - id: NESL.DEBTOR.PAN_MISSING
+    entity: party
+    field: id_number
+    outcome: REJECT_RECORD
+    message: Debtor PAN is missing (NeSL identifies the debtor by PAN)
+    sql: |
+      SELECT p.row_id, NULL AS account_key, p.party_key, NULL AS value
+      FROM automn.c_party p
+      WHERE p.snapshot_id = :snapshot_id
+        AND NOT EXISTS (SELECT 1 FROM automn.c_party_identifier i
+                        WHERE i.snapshot_id = :snapshot_id AND i.party_key = p.party_key AND i.id_type = 'PAN'
+                          AND i.id_number IS NOT NULL AND TRIM(i.id_number) <> '')
+  - id: NESL.DEBTOR.NO_REGISTERED_OFFICE
+    entity: party
+    field: address_line_1
+    outcome: WARN
+    message: Debtor has no Registered Office address. The address is left blank in the file
+    sql: |
+      SELECT p.row_id, NULL AS account_key, p.party_key, NULL AS value
+      FROM automn.c_party p
+      WHERE p.snapshot_id = :snapshot_id
+        AND NOT EXISTS (SELECT 1 FROM automn.c_party_address a
+                        WHERE a.snapshot_id = :snapshot_id AND a.party_key = p.party_key
+                          AND a.address_category = 'REGISTERED_OFFICE')
+  - id: NESL.LOAN.DEBT_SUBTYPE_UNKNOWN
+    entity: account
+    field: nesl_debt_subtype
+    outcome: WARN
+    message: NeSL debt sub-type is not one of the NeSL values (Form C). It is left blank in the file
+    sql: |
+      SELECT a.row_id, a.account_key, NULL AS party_key, a.nesl_debt_subtype AS value
+      FROM automn.c_account a
+      WHERE a.snapshot_id = :snapshot_id
+        AND (a.nesl_debt_subtype IS NULL OR TRIM(a.nesl_debt_subtype) = ''
+             OR NOT EXISTS (SELECT 1 FROM automn.ref_code_translation t
+                            WHERE t.submission_type = :submission_type AND t.code_list = 'nesl_debt_subtype'
+                              AND t.is_active = 1 AND UPPER(TRIM(t.label)) = UPPER(TRIM(a.nesl_debt_subtype))))
+  - id: NESL.LOAN.NO_SECURITY
+    entity: account
+    field: account_number
+    outcome: WARN
+    message: Loan has no NeSL security (NeSL_Security sheet). No security rows are reported
+    sql: |
+      SELECT a.row_id, a.account_key, NULL AS party_key, a.account_number AS value
+      FROM automn.c_account a
+      WHERE a.snapshot_id = :snapshot_id
+        AND NOT EXISTS (SELECT 1 FROM automn.c_security s
+                        WHERE s.snapshot_id = :snapshot_id AND s.account_key = a.account_key
+                          AND s.security_source = 'NESL_SECURITY')
+  - id: NESL.SECURITY.TYPE_UNKNOWN
+    entity: security
+    field: security_type_text
+    outcome: WARN
+    message: Security type is not one of the NeSL values (Form C T7). It is left blank in the file
+    sql: |
+      SELECT s.row_id, s.account_key, NULL AS party_key, s.security_type_text AS value
+      FROM automn.c_security s
+      WHERE s.snapshot_id = :snapshot_id AND s.security_source = 'NESL_SECURITY'
+        AND (s.security_type_text IS NULL OR TRIM(s.security_type_text) = ''
+             OR NOT EXISTS (SELECT 1 FROM automn.ref_code_translation t
+                            WHERE t.submission_type = :submission_type AND t.code_list = 'nesl_security_type'
+                              AND t.is_active = 1 AND UPPER(TRIM(t.label)) = UPPER(TRIM(s.security_type_text))))
