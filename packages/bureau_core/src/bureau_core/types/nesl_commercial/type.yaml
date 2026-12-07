@@ -1,8 +1,11 @@
-# Planned type (owner 2026-11-06: keep upcoming submissions visible to clients). Shown greyed out ("coming soon") on
-# the pages; cannot be run. NeSL Commercial (owner 2026-12-06): NeSL Form C v2.5 from the commercial sanctions marked
-# NeSL. Its code lists (codes.yaml) are seeded already (step 3a); the file builder (step 4) completes this descriptor
-# (see consumer/type.yaml) and removes `planned`.
+# Type descriptor (see consumer/type.yaml). NeSL Commercial (owner 2026-12-06): NeSL Form C v2.5 from the commercial
+# sanctions marked NeSL, sent to NeSL (bureau NESL, member ID = the NBFC's PAN). Live from step 4e-3.
 submission_type: NESL_COMMERCIAL
 label: NeSL Commercial
 order: 30
-planned: true
+engine: nesl                    # bureau_core/formats/nesl.py (CSV, 90 columns)
+file_label: NeSL file
+record_noun: Loans
+header_tag_required: false
+# PAN_MMDDYYYY_nnn.csv: the as-of date, and the file's number in the month (every file made for the month counts)
+default_file_name: "{member_id}_{as_of:%m%d%Y}_{seq:03d}.csv"

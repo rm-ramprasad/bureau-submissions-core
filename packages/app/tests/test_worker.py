@@ -90,7 +90,7 @@ def validated(worker, submission_type="CONSUMER"):
 
 
 def test_consumer_commercial_and_mfi_are_enabled():
-    assert [str(t) for t in enabled_types()] == ["CONSUMER", "COMMERCIAL", "MFI"]
+    assert [str(t) for t in enabled_types()] == ["CONSUMER", "COMMERCIAL", "NESL_COMMERCIAL", "MFI"]
 
 
 def test_validate_then_generate_reuses_the_snapshot(worker, pipeline, engine):

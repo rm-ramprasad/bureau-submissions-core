@@ -13,7 +13,7 @@ NBFC1, NBFC2 = "nbfc_001", "nbfc_002"
 
 
 def test_seed_loads_four_bureaus_per_tenant_and_type(bureau_repo):
-    assert seed(bureau_repo, [NBFC1, NBFC2]) == 24  # 2 NBFCs x 3 types x 4 bureaus
+    assert seed(bureau_repo, [NBFC1, NBFC2]) == 26  # 2 NBFCs x (3 types x 4 bureaus + NeSL)
     assert {p.bureau_code for p in bureau_repo.list(NBFC1, T.CONSUMER)} == set(B) - {
         B.NESL
     }  # NeSL: its own type only (step 4e)
@@ -39,7 +39,7 @@ def test_seed_missing_adds_new_types_and_keeps_real_values(bureau_repo):
         bureau_repo.upsert(p)
     real = replace(bureau_repo.get(NBFC1, "CIBIL", "CONSUMER"), member_id="REAL123456")
     bureau_repo.upsert(real)
-    assert seed_missing(bureau_repo, NBFC1) == 8  # the four commercial and four MFI profiles
+    assert seed_missing(bureau_repo, NBFC1) == 9  # four commercial, four MFI, one NeSL
     assert bureau_repo.get(NBFC1, "CIBIL", "CONSUMER").member_id == "REAL123456"
     assert seed_missing(bureau_repo, NBFC1) == 0
 
@@ -47,7 +47,7 @@ def test_seed_missing_adds_new_types_and_keeps_real_values(bureau_repo):
 def test_seed_is_rerunnable(bureau_repo):
     seed(bureau_repo, [NBFC1])
     seed(bureau_repo, [NBFC1])
-    assert len(bureau_repo.list(NBFC1)) == 12
+    assert len(bureau_repo.list(NBFC1)) == 13
 
 
 def test_member_ids_are_per_tenant(bureau_repo):
@@ -66,7 +66,7 @@ def test_profile_for_unknown_tenant_rejected(bureau_repo):
 def test_get_missing_profile(bureau_repo):
     seed(bureau_repo, [NBFC1])
     with pytest.raises(ValueError):
-        bureau_repo.get(NBFC1, B.CIBIL, "NESL_COMMERCIAL")  # no such type
+        bureau_repo.get(NBFC1, B.CIBIL, "NESL_CONSUMER")  # no such type
     with pytest.raises(BureauProfileNotFoundError):
         bureau_repo.get(NBFC2, B.CIBIL, T.CONSUMER)
 
@@ -145,3 +145,47 @@ def test_the_file_number_counts_the_months_files(engine):
     file(request(nov, "CONSUMER"))  # another type
     assert next_sequence(engine, NBFC1, "COMMERCIAL", "NESL", nov) == 4
     assert next_sequence(engine, NBFC1, "COMMERCIAL", "NESL", date(2026, 12, 31)) == 1
+
+
+def test_nesl_commercial_gets_one_nesl_profile_with_the_saved_creditor(bureau_repo):
+    """Step 4e-3: NeSL Commercial goes to NeSL only; a new NeSL profile takes the creditor saved on the Admin page."""
+    from app.configstore import settings
+
+    settings.put(bureau_repo.engine, NBFC1, "nesl_creditor", settings.check_nesl_creditor({
+        "name": "RAR FINCARE", "pan": "AAJCR6982L", "gstin": "33AAJCR6982L1ZQ", "billing_address": "Chennai",
+        "email": "ops@example.in"}), "test")  # fmt: skip
+    seed_missing(bureau_repo, NBFC1)
+    nesl = bureau_repo.list(NBFC1, "NESL_COMMERCIAL")
+    assert [p.bureau_code for p in nesl] == [B.NESL]
+    c = nesl[0].creditor()
+    assert c is not None and (c.pan, c.gstin, c.email) == ("AAJCR6982L", "33AAJCR6982L1ZQ", "ops@example.in")
+    assert nesl[0].file_name(datetime(2026, 12, 7), date(2026, 11, 30), seq=2) == "AAJCR6982L_11302026_002.csv"
+
+
+def test_without_a_saved_creditor_the_nesl_profile_is_a_placeholder(bureau_repo):
+    seed_missing(bureau_repo, NBFC2)
+    (nesl,) = bureau_repo.list(NBFC2, "NESL_COMMERCIAL")
+    assert nesl.member_id == "NESL000001" and nesl.creditor() is None
+
+
+def test_a_nesl_file_needs_the_creditor_details(bureau_repo):
+    from types import SimpleNamespace
+
+    from app.pipeline.files import write_files
+
+    seed_missing(bureau_repo, NBFC2)
+    (nesl,) = bureau_repo.list(NBFC2, "NESL_COMMERCIAL")
+    request = SimpleNamespace(submission_type=T("NESL_COMMERCIAL"))
+    with pytest.raises(ValueError, match="creditor details are incomplete"):
+        write_files(SimpleNamespace(), request, SimpleNamespace(), nesl, datetime(2026, 12, 7))
+
+
+def test_the_review_summary_counts_the_nesl_row_kinds():
+    from types import SimpleNamespace
+
+    from app.pipeline.outputs import _file_summary
+
+    content = b"UIN,LOANNO,RELTOCNTRCT\r\nP,,creditor\r\n,L1,Debtor\r\n,L1,loandtls\r\n,L2,Debtor\r\n,L2,loandtls\r\n"
+    nesl = SimpleNamespace(bureau_code=B.NESL, member_id="AAJCR6982L")
+    rows = _file_summary(content, "f.csv", nesl, SimpleNamespace(as_of_date=date(2026, 11, 30)), ",")
+    assert rows[-3:] == [["creditor", 1], ["Debtor", 2], ["loandtls", 2]]

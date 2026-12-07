@@ -29,7 +29,7 @@ from canonical.db import utcnow
 # ---------------------------------------------------------------- audit
 # ---------------------------------------------------------------- bureau profiles (admin)
 CREDITOR_FIELDS = ("creditor_name", "gstin", "billing_address", "contact_email")  # NeSL profile (migration 033)
-PLACEHOLDER_MEMBER = re.compile(r"^(EXP|CIB|CRF|EQF)C?\d{6,7}$")  # the seed's dummy member IDs
+PLACEHOLDER_MEMBER = re.compile(r"^(EXP|CIB|CRF|EQF)C?\d{6,7}$|^NESL\d{6}$")  # the seed's dummy member IDs
 FILE_NAME_FORBIDDEN = re.compile(r'[\\/:*?"<>|]')  # outside the {placeholders}
 
 

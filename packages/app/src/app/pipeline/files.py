@@ -23,8 +23,18 @@ OutputFile = tuple[str | None, bytes, FileStats]  # (file key, content, stats); 
 def write_files(
     services: Services, request: SubmissionRequest, snapshot: Snapshot, bureau: BureauProfile, created: datetime
 ) -> list[OutputFile]:
-    """The type's bureau file(s) for one bureau: a line layout (layout.yaml with `files:`, ADR 0003, e.g. MFI's SHG
+    """The type's bureau file(s) for one bureau. NeSL (engine nesl): the NeSL CSV with the profile's creditor row. A line layout (layout.yaml with `files:`, ADR 0003, e.g. MFI's SHG
     and JLG + Individual files) gives one per file that has records; every other layout gives exactly one."""
+    if descriptor(request.submission_type).engine == "nesl":
+        creditor = bureau.creditor()
+        if creditor is None:
+            raise ValueError(
+                "The NeSL creditor details are incomplete: fill in the creditor name, GSTIN, billing address and "
+                "e-mail of the NeSL profile on the Bureaus page (the member ID is the PAN), then generate again."
+            )
+        content, stats, _warnings = render.nesl_file(services.app_engine, snapshot.snapshot_id, snapshot.as_of_date,
+                                                     creditor)  # fmt: skip
+        return [(None, content, stats)]
     layout_file = type_definition(request.submission_type).path("layout.yaml")
     raw = yaml.safe_load(layout_file.read_text(encoding="utf-8"))
     if "files" not in raw:

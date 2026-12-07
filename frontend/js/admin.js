@@ -1,4 +1,4 @@
-// Admin settings (step 6): bureaus per submission type, reporting cycles for new requests, NeSL creditor, data source per type, configuration versions with
+// Admin settings (step 6): bureaus per submission type, reporting cycles for new requests, data source per type, configuration versions with
 // export and import. Everyone can read; administrators change (with a reason, audited, versioned).
 document.addEventListener("alpine:init", () => {
   Alpine.data("adminPage", () => ({
@@ -6,8 +6,6 @@ document.addEventListener("alpine:init", () => {
     versions: [],
     cycles: [],
     cyclesReason: "",
-    creditor: {},
-    creditorReason: "",
     importDoc: null,
     importReason: "",
     busy: false,
@@ -18,7 +16,6 @@ document.addEventListener("alpine:init", () => {
       try {
         this.data = await Api.get("/admin/settings");
         this.cycles = this.data.cycles.filter((c) => c.enabled).map((c) => c.value);
-        this.creditor = { ...(this.data.nesl_creditor || {}) };
         this.versions = (await Api.get("/config/versions")).versions;
       } catch (e) { App.error(e); }
     },
@@ -42,16 +39,6 @@ document.addEventListener("alpine:init", () => {
       const reason = prompt(`Reason for switching ${d.label} to ${source === "master" ? "the customer tables" : "the source views"} (kept in the audit trail):`);
       if (!reason) { event.target.value = d.source; return; }
       await this.send(`/admin/data-source/${d.submission_type}`, { source, reason });
-    },
-
-    creditorChanged() {
-      const was = this.data.nesl_creditor || {};
-      return this.data.nesl_creditor_fields.some((f) => (this.creditor[f.name] || "").trim() !== (was[f.name] || ""));
-    },
-
-    async saveCreditor() {
-      await this.send("/admin/nesl-creditor", { ...this.creditor, reason: this.creditorReason });
-      this.creditorReason = "";
     },
 
     async saveCycles() {
