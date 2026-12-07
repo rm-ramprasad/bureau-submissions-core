@@ -75,8 +75,14 @@ def check_cycles(values: object) -> list[str]:
     return [c.value for c in ReportingCycle if c.value in values]
 
 
+# types built only from the customer tables (no views path): NeSL Commercial (owner 2026-12-06, step 4b)
+ALWAYS_MASTER = frozenset({"NESL_COMMERCIAL"})
+
+
 def data_source(engine: Engine, tenant_id: str | None, submission_type: str) -> str:
     """Where a validation of this type builds its snapshot: "views" (default) or "master"."""
+    if str(submission_type).upper() in ALWAYS_MASTER:
+        return "master"
     chosen = get_all(engine, tenant_id).get("data_source") if tenant_id else None
     value = (chosen or {}).get(str(submission_type).upper(), "views")
     return value if value in SOURCES and on_customer_tables_possible(submission_type) else "views"

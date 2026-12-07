@@ -55,6 +55,7 @@ from canonical.master.tables import (
     dm_sanction_cheque,
     dm_sanction_guarantor,
     dm_sanction_holder,
+    dm_sanction_nesl_security,
     dm_sanction_relationship,
     dm_sanction_security,
 )
@@ -70,16 +71,41 @@ class Selection:
     guarantors: bool = False  # GS rows -> the guarantor entity, per account
     relationships: bool = False  # RS rows -> the relationship entity, per borrower
     accounts_from_lms: bool = False  # the LMS gives the accounts, joined to the sanction (else dm_sanction_account)
+    nesl: bool = False  # NeSL Commercial: sanctions marked NeSL only, the NeSL LMS details, NeSL_Security rows
 
 
 SELECTION = {
     "CONSUMER": Selection("INDIVIDUAL", ("CO_BORROWER", "GUARANTOR")),
     "COMMERCIAL": Selection("ENTITY", accounts_from_lms=True, guarantors=True, relationships=True),
+    # NeSL Commercial (owner 2026-12-06, step 4b): the same customer tables and the same snapshot (L3) as Commercial;
+    # only sanctions whose Nesl Indicator is "Yes" (any case), the NeSL procedure's accounts and details, the
+    # guarantors, and the NeSL_Security rows as securities (security_source NESL_SECURITY). No RS, no CD.
+    "NESL_COMMERCIAL": Selection("ENTITY", accounts_from_lms=True, guarantors=True, nesl=True),
     # MFI: not on the customer tables yet (owner 2026-11-11: MFI later)
 }
 
 _pos_meta = MetaData(schema=SCHEMA)
 position = Table(VIEW, _pos_meta, *(Column(c) for c in POSITION_COLUMNS))  # the view, as a selectable
+
+# NeSL Commercial: the NeSL procedure's own fields per account and date (views/position.sql), and the sanction's NeSL
+# fields: account entity column -> where it comes from
+NESL_DETAIL = "vw_pos_nesl_commercial_detail"
+NESL_DETAIL_COLUMNS = (
+    "sanction_reference", "product_name", "nature_of_credit", "lending_arrangement", "fund_type", "business_unit",
+    "secured_status", "principal_outstanding", "net_payoff_amount", "interest_due", "charges_due", "account_closed",
+    "npa_date", "nesl_asset_class", "sma_category", "repayment_frequency_text", "industry_category", "contact_email",
+    "contact_phone", "sanctioned_date",
+)  # fmt: skip
+NESL_SANCTION_COLUMNS = ("contact_person_name", "creditor_rm_email", "nesl_debt_subtype", "last_acknowledgement_date")
+nesl_detail = Table(NESL_DETAIL, _pos_meta, Column("account_number"), Column("as_of_date"),
+                    *(Column(c) for c in NESL_DETAIL_COLUMNS))  # fmt: skip
+# NeSL_Security row (dm_sanction_nesl_security) -> security entity column
+NESL_SECURITY_MAP = {
+    "security_value": "security_value", "valuation_date": "valuation_date",
+    "charge_created_date": "charge_created_date", "charge_type": "charge_type", "asset_type": "asset_type",
+    "security_type_text": "security_type", "security_category": "security_category", "asset_id": "asset_id",
+    "description": "description", "roc_charge_id": "roc_charge_id", "cersai_id": "cersai_id", "remarks": "remarks",
+}  # fmt: skip
 
 
 # The run's parameters, left in the SQL text for run_extract to bind (every other value is written into the SQL)
@@ -112,12 +138,21 @@ def _lms_accounts(selection: Selection, submission_type: str) -> FromClause:
             cols.append(s.c[c.name].label(c.name))
         else:
             cols.append(cast(null(), c.type).label(c.name))
+    extra: list[ColumnElement[Any]] = []
+    joined: FromClause = p.join(s, s.c.sanction_ref_key == p.c.sanction_number)
+    where: list[ColumnElement[Any]] = []
+    if selection.nesl:  # the sanction's NeSL fields, the NeSL procedure's details, sanctions marked NeSL only
+        d = nesl_detail.alias("nd")
+        joined = joined.outerjoin(d, and_(d.c.account_number == p.c.account_number, d.c.as_of_date == p.c.as_of_date))
+        extra = [*(s.c[c].label(f"ns_{c}") for c in NESL_SANCTION_COLUMNS),
+                 *(d.c[c].label(f"nd_{c}") for c in NESL_DETAIL_COLUMNS)]  # fmt: skip
+        where = [func.lower(func.ltrim(func.rtrim(s.c.nesl_indicator))) == "yes"]
     return (
         select(*cols, s.c.sanction_reference_number, s.c.ownership_indicator.label("borrower_ownership"),
-               *(p.c[c].label(f"pos_{c}") for c in POSITION_COLUMNS), p.c.account_number.label("account_key"))
-        .select_from(p.join(s, s.c.sanction_ref_key == p.c.sanction_number))
+               *(p.c[c].label(f"pos_{c}") for c in POSITION_COLUMNS), p.c.account_number.label("account_key"), *extra)
+        .select_from(joined)
         .where(p.c.as_of_date == _AS_OF, p.c.lms_type.in_((submission_type, "")), s.c.tenant_id == _TENANT,
-               s.c.is_active == true(), s.c.party_kind == selection.borrower_kind)
+               s.c.is_active == true(), s.c.party_kind == selection.borrower_kind, *where)
         .subquery("a")
     )  # fmt: skip
 
@@ -185,6 +220,10 @@ class _Builder:
             name = c.name
             if name == "account_key":
                 cols.append(a.c.account_key)
+            elif self.sel.nesl and name in NESL_DETAIL_COLUMNS:
+                cols.append(a.c[f"nd_{name}"].label(name))
+            elif self.sel.nesl and name in NESL_SANCTION_COLUMNS:
+                cols.append(a.c[f"ns_{name}"].label(name))
             elif name in POSITION_COLUMNS and name in dm_sanction_account.c and name != "account_number":
                 cols.append(func.coalesce(a.c[f"pos_{name}"], a.c[name]).label(name))  # the LMS wins
             elif name in POSITION_COLUMNS and name != "account_number":
@@ -244,14 +283,28 @@ class _Builder:
         )  # fmt: skip
 
     # ------------------------------------------------------------------ GS, RS, SS, CD
-    def per_account(self, entity: str, table: Table, *order: str) -> Select[Any]:
+    def per_account(
+        self,
+        entity: str,
+        table: Table,
+        *order: str,
+        source: dict[str, str] | None = None,
+        constants: dict[str, str] | None = None,
+    ) -> Select[Any]:
+        """One row per row of `table` and account of its sanction. `source`: entity column -> table column (default:
+        the same name); `constants`: entity column -> a fixed text."""
         a = self.selected
-        cols: list[ColumnElement[Any]] = [
-            a.c.account_key
-            if c.name == "account_key"
-            else (table.c[c.name].label(c.name) if c.name in table.c else _typed_null(entity, c.name))
-            for c in MODEL.entities[entity].columns
-        ]
+        cols: list[ColumnElement[Any]] = []
+        for c in MODEL.entities[entity].columns:
+            src = (source or {}).get(c.name, c.name if source is None else None)
+            if c.name == "account_key":
+                cols.append(a.c.account_key)
+            elif constants and c.name in constants:
+                cols.append(cast(literal(constants[c.name]), ENTITY_TABLES[entity].c[c.name].type).label(c.name))
+            elif src is not None and src in table.c:
+                cols.append(table.c[src].label(c.name))
+            else:
+                cols.append(_typed_null(entity, c.name))
         return (
             select(*cols)
             .select_from(table.join(a, a.c.sanction_id == table.c.sanction_id))
@@ -327,7 +380,11 @@ class _Builder:
             out["relationship"] = self.relationship()
         if self.sel.guarantors:
             out["guarantor"] = self.per_account("guarantor", dm_sanction_guarantor, "related_key", "seq")
-        out["security"] = self.per_account("security", dm_sanction_security, "seq")
+        if self.sel.nesl:  # owner 2026-12-06, option 1: one security entity, the rows of each sheet kept apart
+            out["security"] = self.per_account("security", dm_sanction_nesl_security, "seq", source=NESL_SECURITY_MAP,
+                                               constants={"security_source": "NESL_SECURITY"})  # fmt: skip
+            return out
+        out["security"] = self.per_account("security", dm_sanction_security, "seq")  # SS rows: security_source blank
         out["cheque_dishonour"] = self.per_account("cheque_dishonour", dm_sanction_cheque, "seq")
         return out
 

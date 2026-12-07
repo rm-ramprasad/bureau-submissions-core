@@ -19,7 +19,9 @@ def _view_columns(name: str) -> list[str]:
     return re.findall(r"\bAS (\w+),?\s*(?:--.*)?$", body, re.M)
 
 
-@pytest.mark.parametrize("view", ["vw_pos_lms_consumer", "vw_pos_lms_commercial", "vw_pos_upload"])
+@pytest.mark.parametrize(
+    "view", ["vw_pos_lms_consumer", "vw_pos_lms_commercial", "vw_pos_lms_nesl_commercial", "vw_pos_upload"]
+)
 def test_each_part_returns_the_contract_columns_in_order(view: str) -> None:
     assert _view_columns(view) == list(POSITION_COLUMNS)
 
