@@ -28,6 +28,7 @@ from app.requests import (
     RequestResult,
     RequestValidationError,
 )
+from bureau_core.enums import CREDIT_BUREAUS
 
 AS_OF = date(2026, 9, 30)
 NBFC1, NBFC2 = "nbfc_001", "nbfc_002"
@@ -305,7 +306,7 @@ def test_list_batches_newest_first_with_derived_status(requests_repo, clock):
 
 
 def test_list_batches_by_tenant_and_limit(requests_repo, clock):
-    for bureau in B:
+    for bureau in CREDIT_BUREAUS:
         generate(requests_repo, [bureau])
         clock.advance()
     generate(requests_repo, [B.CIBIL], tenant=NBFC2)

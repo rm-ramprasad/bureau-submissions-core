@@ -774,6 +774,27 @@ def test_bureau_profiles_are_listed_for_all_and_changed_by_admins(grouped, engin
     assert "BUREAU_PROFILE_CHANGED" in actions(engine)
 
 
+def test_a_nesl_profile_takes_the_creditor_details(grouped, bureau_repo):
+    """NeSL (step 4e-2): the creditor row's details on the profile, checked; the member ID is the PAN."""
+    from dataclasses import replace
+
+    seed_missing(bureau_repo, "nbfc_001")
+    bureau_repo.upsert(replace(bureau_repo.get("nbfc_001", "CIBIL", "COMMERCIAL"), bureau_code=B.NESL))
+    api, admin = grouped(tenant="nbfc_001"), bearer(groups=[ADMINS_GROUP])
+    change = {"member_id": "aajcr6982l", "file_name_pattern": "{member_id}_{as_of:%m%d%Y}_{seq:03d}.csv",
+              "creditor_name": "RAR FINCARE", "gstin": "33aajcr6982l1z5", "billing_address": "Anna Salai Chennai",
+              "contact_email": "ops@example.com", "reason": "NeSL"}  # fmt: skip
+    status, err = api.post("/bureaus/COMMERCIAL/NESL", headers=admin, **(change | {"gstin": "33AAAAA0000A1Z5"}))
+    assert status == 400 and "does not hold the PAN" in err["error"]
+    status, saved = api.post("/bureaus/COMMERCIAL/NESL", headers=admin, **change)
+    assert status == 200 and saved["profile"]["creditor_ready"] is True
+    assert saved["profile"]["example_file_name"].startswith("AAJCR6982L_") and saved["profile"][
+        "example_file_name"
+    ].endswith("_001.csv")
+    got = bureau_repo.get("nbfc_001", "NESL", "COMMERCIAL")
+    assert (got.member_id, got.gstin, got.creditor_name) == ("AAJCR6982L", "33AAJCR6982L1Z5", "RAR FINCARE")
+
+
 @pytest.mark.parametrize(
     "field, value, error",
     [

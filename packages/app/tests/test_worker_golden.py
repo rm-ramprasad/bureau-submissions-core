@@ -16,6 +16,7 @@ from app.pipeline import Services
 from app.ports.files import LocalFileStore
 from app.validation.run import store_result
 from app.worker.runner import Worker
+from bureau_core.enums import CREDIT_BUREAUS
 from canonical.snapshot import SnapshotRepository
 from canonical.tenants import TenantRepository
 
@@ -73,10 +74,10 @@ def validated_snapshot(engine, name):
 def test_the_worker_writes_the_golden_files(engine, worker, name, golden_file):
     sid, submission_type = validated_snapshot(engine, name)
     batch = worker.requests.create_batch(
-        "nbfc_001", date(2026, 9, 30), RunMode.GENERATE, [submission_type], list(BureauCode),
+        "nbfc_001", date(2026, 9, 30), RunMode.GENERATE, [submission_type], list(CREDIT_BUREAUS),
         reporting_cycle=ReportingCycle.MONTH_END, snapshot_id=sid,
     )  # fmt: skip
-    assert worker.run_once() == len(BureauCode)
+    assert worker.run_once() == len(CREDIT_BUREAUS)
     for row in worker.requests.list_batch(batch):
         assert row.status is S.SUCCEEDED, row.error_message
         expected = (GOLDEN_FILES / golden_file.format(bureau=row.bureau_code.value.lower())).read_bytes()

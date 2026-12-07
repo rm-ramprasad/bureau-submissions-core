@@ -17,7 +17,7 @@ import pytest
 from bureau_core.bureau import BureauProfile
 from bureau_core.canonical import canonical_model
 from bureau_core.contract import CanonicalBatch, ValidationResult, check_batch, json_schema, snapshot_data
-from bureau_core.enums import BureauCode, ReportingCycle, SubmissionType
+from bureau_core.enums import CREDIT_BUREAUS, BureauCode, ReportingCycle, SubmissionType
 from bureau_core.formats.delimited import engine as delimited
 from bureau_core.formats.delimited.layout import load_layout as load_delimited_layout
 from bureau_core.formats.excel import excel_layout
@@ -81,7 +81,7 @@ def _children(layout) -> list[tuple[str, str]]:
     return [(s.rows, s.by) for s in layout.segments if s.rows]
 
 
-@pytest.mark.parametrize("code", list(BureauCode))
+@pytest.mark.parametrize("code", list(CREDIT_BUREAUS))
 def test_consumer_direct_tudf(code: BureauCode) -> None:
     batch, result = load("consumer_nbfc_001")
     layout = load_layout(type_definition(SubmissionType.CONSUMER).path("layout.yaml"))
@@ -112,7 +112,7 @@ def test_consumer_tlv_tags_and_a_line_break_between_records() -> None:
     check("nbfc_001_cibil_tlv_newline.txt", got)
 
 
-@pytest.mark.parametrize("code", list(BureauCode))
+@pytest.mark.parametrize("code", list(CREDIT_BUREAUS))
 def test_consumer_via_bureau_excel(code: BureauCode) -> None:
     batch, result = load("consumer_nbfc_001")
     profile = consumer_profile(code)
@@ -133,7 +133,7 @@ def test_consumer_via_bureau_excel(code: BureauCode) -> None:
     check(f"consumer_nbfc_001_{code.value.lower()}_via_excel.txt", converted)
 
 
-@pytest.mark.parametrize("code", list(BureauCode))
+@pytest.mark.parametrize("code", list(CREDIT_BUREAUS))
 def test_commercial_delimited(code: BureauCode) -> None:
     batch, result = load("commercial_nbfc_001")
     layout = load_delimited_layout(type_definition(SubmissionType.COMMERCIAL).path("layout.yaml"))

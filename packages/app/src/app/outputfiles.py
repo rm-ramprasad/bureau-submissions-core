@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import BigInteger, Column, DateTime, Engine, Index, Integer, String, Table, Unicode, insert, select
@@ -178,3 +178,23 @@ def mark_submitted(
             )
     except IntegrityError as exc:
         raise AlreadySubmitted(f"Request {request_id} is already marked as submitted") from exc
+
+
+def next_sequence(engine: Engine, tenant_id: str, submission_type: str, bureau_code: str, as_of: date) -> int:
+    """The next file number of this NBFC, type and bureau for the month of `as_of` (owner 2026-12-06, NeSL: every file
+    made for the month, across all requests and regenerations, counts; it starts at 1 each month)."""
+    from sqlalchemy import func
+
+    from app.requests.tables import submission_request as r
+
+    first = as_of.replace(day=1)
+    following = date(first.year + first.month // 12, first.month % 12 + 1, 1)
+    q = (
+        select(func.count())
+        .select_from(out_file.join(r, r.c.request_id == out_file.c.request_id))
+        .where(r.c.tenant_id == tenant_id, r.c.submission_type == str(submission_type),
+               out_file.c.bureau_code == str(bureau_code), out_file.c.kind == BUREAU_FILE,
+               r.c.as_of_date >= first, r.c.as_of_date < following)
+    )  # fmt: skip
+    with engine.connect() as conn:
+        return int(conn.execute(q).scalar_one()) + 1
