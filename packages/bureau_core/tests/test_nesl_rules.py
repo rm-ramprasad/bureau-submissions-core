@@ -135,3 +135,16 @@ def test_each_rule_fires(nesl, change, rule, rejected):
     fired, outcomes = run(nesl, _changed(change))
     assert rule in fired, fired
     assert (outcomes[("L1", "S1")][0] == "REJECTED") is rejected
+
+
+def test_every_rule_segment_fits_the_findings_column():
+    """NeSL's segments are words (DEBTOR, GUARANTOR): validation_finding.segment is 16 wide (migration 034)."""
+    from bureau_core.validation.tables import validation_finding
+
+    width = validation_finding.c.segment.type.length
+    for t, (_label, folder) in descriptors().items():
+        _name, translations, groups, required = check_files(folder)
+        pack = load_pack_file(folder / "rules.yaml", TypeDefinition(SubmissionType.COMMERCIAL, folder, translations,
+                                                                    groups, required))  # fmt: skip
+        assert all(len(r.segment or "") <= width for r in pack.rules), t
+    assert width == 16
