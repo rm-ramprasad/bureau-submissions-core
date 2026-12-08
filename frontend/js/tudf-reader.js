@@ -201,7 +201,85 @@
     return { length: text.length, style: "delimited", header, records, trailer, problems };
   }
 
-  const api = { readTudf, readDelimited };
+  // NeSL Form C CSV (bureau_core/formats/nesl.py): the column names, then one row per line; the creditor row first,
+  // then each loan's rows (Debtor, Guarantor, loandtls, scrtydtls, dflt) together by LOANNO. Fields are quoted only
+  // when needed ("" inside quotes is one "). A row's kind (RELTOCNTRCT) is its segment; a field's tag is its column.
+  const NESL_FIRST = "LOANNO,UIN,FULNM,";
+
+  function readNesl(text) {
+    const problems = [], records = [];
+    const problem = (at, message) => problems.push({ at, message });
+    // ---- rows: positions of each field's value (inside its quotes)
+    const rows = [];
+    let i = 0;
+    while (i < text.length) {
+      const start = i, fields = [];
+      for (;;) {
+        const f = { start: i, valueStart: i, end: i };
+        if (text[i] === '"') {
+          f.valueStart = i + 1;
+          let k = i + 1;
+          for (;;) {
+            const q = text.indexOf('"', k);
+            if (q === -1) { problem(i, "A quoted field is not closed"); k = text.length; f.end = k; break; }
+            if (text[q + 1] === '"') { k = q + 2; continue; }
+            f.end = q; k = q + 1; break;
+          }
+          i = k;
+        } else {
+          while (i < text.length && text[i] !== "," && text[i] !== "\r" && text[i] !== "\n") i++;
+          f.end = i;
+        }
+        fields.push(f);
+        if (text[i] === ",") { i++; continue; }
+        break;
+      }
+      const end = i;
+      if (text[i] === "\r") i++;
+      if (text[i] === "\n") i++;
+      if (end > start) rows.push({ start, end, fields });
+    }
+    const empty = { start: 0, end: 0, fields: [] };
+    if (!rows.length) { problem(0, "The file is empty"); return { length: text.length, style: "nesl", header: empty, records, trailer: null, problems }; }
+    // ---- column names
+    const names = rows.shift().fields.map((f) => text.slice(f.valueStart, f.end));
+    const col = (name) => names.indexOf(name);
+    const [kindAt, loanAt] = [col("RELTOCNTRCT"), col("LOANNO")];
+    if (kindAt < 0) problem(0, "No RELTOCNTRCT column");
+    const value = (row, n) => (n >= 0 && row.fields[n] ? text.slice(row.fields[n].valueStart, row.fields[n].end) : "");
+    const segment = (row) => {
+      if (row.fields.length !== names.length) problem(row.start, `Row has ${row.fields.length} fields; the header has ${names.length}`);
+      return { tag: value(row, kindAt) || "(no RELTOCNTRCT)", start: row.start, end: row.end, bad: row.fields.length !== names.length,
+               fields: row.fields.map((f, n) => ({ ...f, tag: names[n] || `Field ${n + 1}` })).filter((f) => f.end > f.valueStart) };
+    };
+    // ---- the creditor row: shown as the header
+    let header = empty;
+    if (rows.length && value(rows[0], kindAt) === "creditor") {
+      const c = segment(rows.shift());
+      header = { start: c.start, end: c.end, fields: c.fields.map((f) => ({ name: f.tag, start: f.valueStart, end: f.end })) };
+    } else problem(rows.length ? rows[0].start : text.length, "The file does not start with a creditor row");
+    // ---- loans: consecutive rows with the same LOANNO
+    let loan = null;
+    for (const row of rows) {
+      const no = value(row, loanAt), seg = segment(row);
+      if (!no) problem(row.start, `${seg.tag} row has no LOANNO`);
+      if (!loan || loan.loanNo !== no) {
+        if (records.some((r) => r.loanNo === no)) problem(row.start, `Loan ${no}'s rows are not together`);
+        loan = { loanNo: no, start: row.start, end: row.end, segments: [] };
+        records.push(loan);
+      }
+      loan.segments.push(seg);
+      loan.end = row.end;
+    }
+    // ---- the creditor's own count (compared, never corrected)
+    const count = header.fields.find((f) => f.name === "NOOFREC");
+    if (count && text.slice(count.start, count.end) !== String(records.length)) {
+      problem(header.start, `The creditor row says NOOFREC ${text.slice(count.start, count.end)}; the file has ${records.length} loan(s)`);
+    }
+    return { length: text.length, style: "nesl", header, records, trailer: null, problems };
+  }
+
+  const api = { readTudf, readDelimited, readNesl, NESL_FIRST };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TudfReader = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -3,8 +3,12 @@ and overrides reach it: only accepted loans, dropped fields and rows left out, f
 
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -84,7 +88,7 @@ def entities() -> dict:
     }  # fmt: skip
 
 
-def nesl_csv(pack_and_reference) -> tuple[list[list[str]], object, list]:
+def nesl_content(pack_and_reference) -> tuple[bytes, object, list]:
     pack, reference = pack_and_reference
     model = canonical_model()
     full = {
@@ -95,9 +99,13 @@ def nesl_csv(pack_and_reference) -> tuple[list[list[str]], object, list]:
     try:
         with engine.begin() as conn:
             run_validation(conn, SNAPSHOT_ID, AS_OF, list(pack.rules), {}, pack.cascade, TYPE)
-        content, stats, warnings = render.nesl_file(engine, SNAPSHOT_ID, AS_OF, CREDITOR)
+        return render.nesl_file(engine, SNAPSHOT_ID, AS_OF, CREDITOR)
     finally:
         engine.dispose()
+
+
+def nesl_csv(pack_and_reference) -> tuple[list[list[str]], object, list]:
+    content, stats, warnings = nesl_content(pack_and_reference)
     lines = content.decode().split("\r\n")
     header = lines[0].split(",")
     return [dict(zip(header, line.split(","), strict=True)) for line in lines[1:] if line], stats, warnings
@@ -120,3 +128,27 @@ def test_the_file_has_the_accepted_loan_with_its_snapshot_figures(pack_and_refer
     assert (loan["CRDTSUBTYP"], loan["DTOFDBRS"], loan["SANCREFNO"]) == ("TLON", "01122024", "234/2024-25")
     assert (security["SECTYP"], security["VLOFSCRTY"], security["SCRTYIDCERSAI"]) == ("ACRL", "25000000", "400")
     assert default["TOUTSTNDAMT"] == "4100000.5"
+
+
+READER = Path(__file__).resolve().parents[3] / "frontend" / "js" / "tudf-reader.js"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_file_viewer_reads_the_nesl_file(pack_and_reference, tmp_path):
+    """The View page (frontend/js/tudf-reader.js readNesl): the creditor row, then one record per loan, values as
+    written (a quoted one shown inside its quotes), no problems."""
+    content, _stats, _warnings = nesl_content(pack_and_reference)
+    csv_file = tmp_path / "f.csv"
+    csv_file.write_bytes(content.replace(b"Ravi", b'"Ravi, ""K"""'))
+    script = f"""
+        const fs = require("fs"), text = fs.readFileSync({json.dumps(str(csv_file))}, "utf8");
+        const r = require({json.dumps(str(READER))}).readNesl(text);
+        console.log(JSON.stringify({{
+          problems: r.problems, header: r.header.fields.map((f) => f.name),
+          loans: r.records.map((x) => [x.loanNo, x.segments.map((s) => s.tag)]),
+          guarantor: r.records[0].segments[1].fields.map((f) => [f.tag, text.slice(f.valueStart, f.end)]),
+        }}));"""
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out["problems"] == [] and {"UIN", "FULNM", "NOOFREC"} <= set(out["header"])
+    assert out["loans"] == [["L1", ["Debtor", "Guarantor", "loandtls", "scrtydtls", "dflt"]]]
+    assert ["FULNM", 'Ravi, ""K""'] in out["guarantor"] and ["RELTOCNTRCT", "Guarantor"] in out["guarantor"]

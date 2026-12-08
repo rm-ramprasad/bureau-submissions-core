@@ -5,7 +5,10 @@
 const SUMMARY = {
   tudf: { name: ["PN", ["01", "02", "03", "04", "05"]], account: ["TL", ["03"]], ids: ["ID", ["02"]] },
   delimited: { name: ["BS", ["4"]], account: ["CR", ["2"]], ids: ["BS", ["8"]] },
+  nesl: { name: ["Debtor", ["FULNM"]], account: ["Debtor", ["LOANNO"]], ids: ["Debtor", ["PANNO"]] },
 };
+// NeSL Form C CSV: no labels file; each value is named by the file's own column header.
+const NESL_LABELS = { kind: "nesl", layout: "NeSL Form C", segments: {} };
 document.addEventListener("alpine:init", () => {
   Alpine.data("tudfPage", () => ({
     all: null,               // tudf-labels.json: labels per submission type
@@ -45,10 +48,17 @@ document.addEventListener("alpine:init", () => {
       // One character per byte (TUDF is ASCII): positions are byte positions, and nothing is re-encoded.
       let text = "";
       for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-      this.text = text;
       this.file = { name, size: bytes.length, sha256: null };
-      this.labels = this.all[text.startsWith(`${this.all.COMMERCIAL.structure.header}|`) ? "COMMERCIAL" : "CONSUMER"];
-      this.result = (this.labels.kind === "delimited" ? TudfReader.readDelimited : TudfReader.readTudf)(text, this.labels);
+      if (text.startsWith(TudfReader.NESL_FIRST)) {
+        // NeSL CSV is UTF-8 (names may carry non-ASCII letters): positions are character positions
+        text = new TextDecoder("utf-8").decode(bytes);
+        this.labels = NESL_LABELS;
+        this.result = TudfReader.readNesl(text);
+      } else {
+        this.labels = this.all[text.startsWith(`${this.all.COMMERCIAL.structure.header}|`) ? "COMMERCIAL" : "CONSUMER"];
+        this.result = (this.labels.kind === "delimited" ? TudfReader.readDelimited : TudfReader.readTudf)(text, this.labels);
+      }
+      this.text = text;
       this.summaries = this.result.records.map((rec, n) => this.summary(rec, n));
       this.query = "";
       this.select(this.result.records.length ? 0 : -1);
@@ -66,7 +76,8 @@ document.addEventListener("alpine:init", () => {
           .map((f) => this.show(f.valueStart, f.end).trim())).filter(Boolean);
       };
       const how = SUMMARY[this.labels.kind];
-      const name = pick(how.name).join(" "), account = pick(how.account).join(" ");
+      const name = pick(how.name).join(" ") || (this.nesl ? pick([rec.segments[0]?.tag, ["FULNM"]]).join(" ") : "");
+      const account = pick(how.account).join(" ") || (this.nesl ? rec.loanNo || "" : "");
       return { n, name, account, bad: rec.unfinished || rec.segments.some((s) => s.bad || s.fields.some((f) => f.bad)),
                search: [name, account, ...pick(how.ids, true)].join(" ").toUpperCase() };
     },
@@ -89,17 +100,19 @@ document.addEventListener("alpine:init", () => {
     },
 
     show(a, b) { return this.text.slice(a, b); },
-    get delimited() { return this.labels?.kind === "delimited"; },
+    get delimited() { return this.labels?.kind === "delimited" || this.nesl; },  // one segment per line
+    get nesl() { return this.labels?.kind === "nesl"; },
     // Raw record: TUDF segments tile the record (so this is its text); commercial lines are joined by line breaks.
     rawOf(rec) { return rec.segments.map((s) => this.show(s.start, s.end)).join(this.delimited ? "\n" : ""); },
-    markOf(f) { return this.delimited ? `#${f.tag}` : this.show(f.start, f.valueStart); },
-    segName(tag) { return this.labels.segments[tag]?.name || ""; },
-    fieldName(segTag, tag) { return this.labels.segments[segTag]?.fields[tag]?.name || "not in the layout"; },
+    markOf(f) { return this.nesl ? "" : this.delimited ? `#${f.tag}` : this.show(f.start, f.valueStart); },
+    segName(tag) { return this.nesl ? "RELTOCNTRCT" : this.labels.segments[tag]?.name || ""; },
+    fieldName(segTag, tag) { return this.nesl ? tag : this.labels.segments[segTag]?.fields[tag]?.name || "not in the layout"; },
 
     // Tooltip only: names and code meanings never replace what the file says.
     hover(seg, f) {
       const spec = this.labels.segments[seg.tag]?.fields[f.tag];
       const value = this.show(f.valueStart, f.end);
+      if (this.nesl) return `${seg.tag} · ${f.tag}\ncharacters ${f.valueStart + 1}–${f.end}`;
       const lines = [`${seg.tag} ${f.tag} · ${spec ? spec.name : "tag not in the layout"}`,
                      this.delimited ? `field ${f.tag} · ${f.end - f.start} characters · characters ${f.start + 1}–${f.end}`
                                     : `length ${this.show(f.start + 2, f.valueStart)} · characters ${f.valueStart + 1}–${f.end}`];
