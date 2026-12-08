@@ -145,7 +145,7 @@ validation_finding = Table(
     Column("row_id", BigInteger),
     Column("account_key", String(50)),
     Column("party_key", String(50)),
-    Column("segment", String(4)),
+    Column("segment", String(16)),
     Column("field", String(64)),
     Column("outcome", String(16), nullable=False),
     Column("value", String(500)),
