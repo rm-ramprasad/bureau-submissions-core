@@ -17,8 +17,8 @@
   <div class="page-head">
     <div>
       <h1>Bureau file viewer</h1>
-      <p class="subtitle">Read a bureau file exactly as it is: consumer TUDF, or the commercial pipe-delimited file
-        shown one loan account at a time. Every value on screen is the file's own text, split at the tags, lengths and
+      <p class="subtitle">Read a bureau file exactly as it is: consumer TUDF, the commercial pipe-delimited file or
+        the NeSL CSV, shown one loan account at a time. Every value on screen is the file's own text, split at the tags, lengths and
         delimiters the file carries; nothing is converted or corrected. Hover a value for its field name. The file
         stays in this browser.</p>
     </div>
@@ -28,8 +28,8 @@
   <div class="panel tudf-drop" :class="{ over: dragging }" @dragover.prevent="dragging = true"
        @dragleave.prevent="dragging = false" @drop.prevent="dragging = false; openFile($event.dataTransfer.files[0])">
     <div class="row">
-      <div><label for="tudf-file">Bureau file (.txt)</label>
-        <input id="tudf-file" type="file" accept=".txt,text/plain" @change="openFile($event.target.files[0])"></div>
+      <div><label for="tudf-file">Bureau file (.txt, NeSL .csv)</label>
+        <input id="tudf-file" type="file" accept=".txt,.csv,text/plain,text/csv" @change="openFile($event.target.files[0])"></div>
       <span class="muted">or drop it here</span>
       <span class="muted" x-show="loading">Reading…</span>
     </div>
@@ -43,9 +43,9 @@
           <div><span class="muted">File</span><strong class="mono" x-text="file.name"></strong></div>
           <div><span class="muted">Size</span><strong x-text="F.num(file.size) + ' bytes'"></strong></div>
           <div><span class="muted">Records</span><strong x-text="F.num(result.records.length)"></strong></div>
-          <div><span class="muted">Trailer</span>
+          <div x-show="!nesl"><span class="muted">Trailer</span>
             <strong :class="result.trailer ? 'ok-text' : 'error-text'" x-text="result.trailer ? 'present' : 'missing'"></strong></div>
-          <div><span class="muted">Format</span><strong x-text="labels.layout + ' · ' + (delimited ? 'pipe-delimited, one segment per line' : result.style === 'tlv' ? 'TUDF, tags with length (PN03N01)' : 'TUDF, plain tags (PNN01)')"></strong></div>
+          <div><span class="muted">Format</span><strong x-text="labels.layout + ' · ' + (nesl ? 'CSV, one row per line, grouped by LOANNO' : delimited ? 'pipe-delimited, one segment per line' : result.style === 'tlv' ? 'TUDF, tags with length (PN03N01)' : 'TUDF, plain tags (PNN01)')"></strong></div>
           <div class="wide"><span class="muted">SHA-256 (compare with the submitted file)</span>
             <strong class="mono break" x-text="file.sha256 || 'calculating…'"></strong></div>
         </div>
@@ -55,7 +55,10 @@
             <li><a href="#" @click.prevent="jumpTo(pr.at)" x-text="`character ${F.num(pr.at + 1)}: ${pr.message}`"></a></li>
           </template></ul>
         </div>
-        <div class="flash ok" x-show="!result.problems.length">The whole file follows its layout: header,
+        <div class="flash ok" x-show="!result.problems.length && nesl">The whole file follows its layout: the creditor
+          row, then <span x-text="F.num(result.records.length)"></span> loan account(s), every row with the header's
+          column count and NOOFREC agreeing.</div>
+        <div class="flash ok" x-show="!result.problems.length && !nesl">The whole file follows its layout: header,
           <span x-text="F.num(result.records.length)"></span>
           <span x-text="delimited ? 'loan accounts (every line with its segment\'s field count; the trailer counts agree)' : 'records each ending in ES02**'"></span>,
           and the trailer.</div>
@@ -63,7 +66,7 @@
 
       <!-- ===================== header -->
       <div class="panel flush">
-        <div class="panel-head"><h2>Header</h2><span class="muted mono" x-text="`characters ${result.header.start + 1}–${result.header.end}`"></span></div>
+        <div class="panel-head"><h2 x-text="nesl ? 'Creditor row' : 'Header'"></h2><span class="muted mono" x-text="`characters ${result.header.start + 1}–${result.header.end}`"></span></div>
         <div class="table-wrap"><table>
           <thead><tr><th>Field</th><th>As in the file</th><th class="num">Width</th><th class="num">Characters</th></tr></thead>
           <tbody><template x-for="(f, n) in result.header.fields" :key="n">
