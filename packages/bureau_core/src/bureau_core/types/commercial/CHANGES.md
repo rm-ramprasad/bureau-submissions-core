@@ -5,6 +5,12 @@ Every change to this type's rule and format files (`codes.yaml`, `excel_layout.y
 `bureau_core/tests/test_pack_versions.py`; each generated file records the version (`out_file.pack_version`).
 A change goes live on the day it is deployed.
 
+## 2026.6 (2026-12-10) — checksum b4c568256fb7
+
+CR field 15 (owner 2026-12-10): the asset class from the LMS (0001 standard, 0006-0008 SMA-0/1/2, 0012 NPA ...), as
+in the manually built file the CIC accepted, instead of days past due written as 1nnn. Days past due as 1nnn is
+written only when an account has no asset class.
+
 ## 2026.5 (2026-12-09) — checksum 938fddd6ebe5
 
 Layout versions (owner 2026-12-09): `layout.yaml` now has a `versions:` toggle (known: pre-3.10, 3.10).

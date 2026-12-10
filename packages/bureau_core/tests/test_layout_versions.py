@@ -49,3 +49,11 @@ def test_since_without_versions_fails_at_load():
     del raw["versions"]
     with pytest.raises(LayoutError, match="no versions"):
         parse_layout(raw)
+
+
+def test_cr_field_15_is_the_asset_class_else_dpd():
+    """Owner 2026-12-10: CR field 15 carries the asset class (0001, 0006 ...) as the accepted manual file does; DPD as
+    1nnn only when the asset class is missing."""
+    lay = parse_layout(copy.deepcopy(RAW))
+    field15 = lay.record.fields[13]
+    assert [a.source for a in field15.alternatives] == ["asset_classification", "days_past_due"]
