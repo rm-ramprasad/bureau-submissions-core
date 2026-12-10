@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from app_helpers import GOLDEN
+from app_helpers import GOLDEN, pre_3_10
 from sqlalchemy import Column, Date, Integer, MetaData, Numeric, String, Table, func, insert, select
 from test_worker_golden import GOLDEN_FILES, worker  # noqa: F401  (fixture)
 
@@ -296,13 +296,11 @@ def test_the_master_snapshot_writes_the_golden_files(engine, worker, name):  # n
             golden = (GOLDEN_FILES / f"consumer_nbfc_001_{bureau}_via_excel.txt").read_bytes()
             assert sorted(content) == sorted(golden) and len(content) == len(golden), bureau
             continue
-        golden_lines = (GOLDEN_FILES / f"commercial_nbfc_001_{bureau}.txt").read_bytes().split(b"\r\n")
+        golden = pre_3_10((GOLDEN_FILES / f"commercial_nbfc_001_{bureau}.txt").read_bytes())  # golden files: UCRF 3.10
+        golden_lines = golden.split(b"\r\n")
         lines = content.split(b"\r\n")
         extra = list((Counter(lines) - Counter(golden_lines)).elements())
         missing = list((Counter(golden_lines) - Counter(lines)).elements())
-        # owner 2026-12-04 (#120): B0004 (one sanction, two loans) takes its sanction's terms on both loans, so it is
-        # one borrower block (BS, its AS and RS once) with both CRs; its second CR has the sanction's credit type
-        # (2000, was 3000). Plus the second security on each account (securities belong to the sanction).
         # owner 2026-12-09: one BS-AS-RS-CR-GS-SS set per loan account, as in the golden files. Owner 2026-12-04 (#120):
         # B0004 (one sanction, two loans) takes its sanction's terms on both loans, so its second set has the
         # sanction's branch (BR34, was BR16) and credit type (2000, was 3000). Plus the second security on each account

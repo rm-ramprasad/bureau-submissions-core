@@ -7,7 +7,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import pytest
-from app_helpers import GOLDEN, golden, load_snapshot
+from app_helpers import GOLDEN, golden, load_snapshot, pre_3_10
 
 from app.bureaus import BureauProfile, BureauRepository
 from app.enums import BureauCode, ReportingCycle, RunMode, SubmissionType
@@ -81,6 +81,8 @@ def test_the_worker_writes_the_golden_files(engine, worker, name, golden_file):
     for row in worker.requests.list_batch(batch):
         assert row.status is S.SUCCEEDED, row.error_message
         expected = (GOLDEN_FILES / golden_file.format(bureau=row.bureau_code.value.lower())).read_bytes()
+        if submission_type == "COMMERCIAL":
+            expected = pre_3_10(expected)  # the golden files are UCRF 3.10
         assert Path(row.output_file_path).read_bytes() == expected, f"{row.bureau_code}: differs from the golden file"
         assert Path(row.review_file_path).is_file() and row.accepted_records > 0
         if submission_type == "CONSUMER":  # three outputs: bureau Excel, TUDF, review Excel

@@ -5,6 +5,13 @@ Every change to this type's rule and format files (`codes.yaml`, `excel_layout.y
 `bureau_core/tests/test_pack_versions.py`; each generated file records the version (`out_file.pack_version`).
 A change goes live on the day it is deployed.
 
+## 2026.5 (2026-12-09) — checksum 938fddd6ebe5
+
+Layout versions (owner 2026-12-09): `layout.yaml` now has a `versions:` toggle (known: pre-3.10, 3.10).
+Active is **pre-3.10**, the layout of the manually built file the CIC accepted cleanly. Compared with 2026.4, each line
+drops the fields UCRF 3.10 added: HD 7 filler, CR 44-45 (UFCE amount and date), GS 38 (Udyam number) and TS 4 filler.
+These fields were always blank in our files. Moving to 3.10 later means setting `active: "3.10"` plus a new entry here.
+
 ## 2026.4 (2026-12-09) — checksum 888eeb9295ee
 
 One borrower set per loan account (owner 2026-12-09): every CR gets its own BS, AS and RS before it, so the file reads
