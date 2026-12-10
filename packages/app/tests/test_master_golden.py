@@ -275,8 +275,8 @@ def _generate(w, engine, sid: int, submission_type: str, result: ValidationResul
 @pytest.mark.parametrize("name", NAMES)
 def test_the_master_snapshot_writes_the_golden_files(engine, worker, name):  # noqa: F811  (fixture)
     """Validated with today's rules, the files hold the golden records. Consumer: the same records, in account-number
-    order. Commercial: the golden lines, plus the second security of borrower B0004 on each of its two accounts
-    (securities belong to the sanction since 2026-11-11, owner)."""
+    order. Commercial: the golden lines (one borrower set per account), plus the second security of borrower B0004 on
+    each of its two accounts (securities belong to the sanction since 2026-11-11, owner)."""
     from app.validation.run import validate_snapshot
     from app.validation.settings import load_rule_set
 
@@ -303,11 +303,16 @@ def test_the_master_snapshot_writes_the_golden_files(engine, worker, name):  # n
         # owner 2026-12-04 (#120): B0004 (one sanction, two loans) takes its sanction's terms on both loans, so it is
         # one borrower block (BS, its AS and RS once) with both CRs; its second CR has the sanction's credit type
         # (2000, was 3000). Plus the second security on each account (securities belong to the sanction).
-        assert sorted(x[:2] for x in missing) == [b"AS", b"BS", b"CR", b"RS", b"RS", b"TS"], (bureau, missing)
-        assert sorted(x[:2] for x in extra) == [b"CR", b"SS", b"TS"], (bureau, extra)
+        # owner 2026-12-09: one BS-AS-RS-CR-GS-SS set per loan account, as in the golden files. Owner 2026-12-04 (#120):
+        # B0004 (one sanction, two loans) takes its sanction's terms on both loans, so its second set has the
+        # sanction's branch (BR34, was BR16) and credit type (2000, was 3000). Plus the second security on each account
+        # (securities belong to the sanction).
+        assert sorted(x[:2] for x in missing) == [b"BS", b"CR"], (bureau, missing)
+        assert sorted(x[:2] for x in extra) == [b"BS", b"CR", b"SS"], (bureau, extra)
         (old_cr,), (new_cr,) = [x for x in missing if x[:2] == b"CR"], [x for x in extra if x[:2] == b"CR"]
         assert old_cr.replace(b"|USD|3000|", b"|USD|2000|") == new_cr, bureau  # only the credit type changed
-        assert b"BS|BR16||Deccan Infra Projects Limited" in b"".join(missing)  # the second borrower block
+        (old_bs,), (new_bs,) = [x for x in missing if x[:2] == b"BS"], [x for x in extra if x[:2] == b"BS"]
+        assert old_bs.replace(b"BS|BR16|", b"BS|BR34|") == new_bs, bureau  # only the branch changed
 
 
 def test_history_is_off_unless_asked(engine):

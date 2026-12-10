@@ -10,8 +10,8 @@ sanction's reference key (position sanction_number = automn.fn_ref_key of the LM
 upload's Sanction Number; 1:n), and each
 takes the sanction's terms (credit type, repayment frequency, branches, suit). An LMS account whose sanction was never
 uploaded is left out (unlinked_accounts lists it for the request). Keys: account_key = the account number; party_key = the sanction
-reference number for the borrower (one borrower per sanction: a commercial sanction with several accounts is one BS
-with a CR per account), <reference>#<n> for the sanction's other holders (consumer). Guarantors (GS), securities (SS)
+reference number for the borrower (one borrower per sanction; the commercial
+file repeats the borrower's BS set before each account, owner 2026-12-09), <reference>#<n> for the sanction's other holders (consumer). Guarantors (GS), securities (SS)
 and cheque dishonours (CD) are reported on each account of the sanction; related parties (RS) once per borrower.
 Account history (optional, per client; owner 2026-11-09: off for rarfincare): the account's earlier positions, the
 latest one in each month before D.
