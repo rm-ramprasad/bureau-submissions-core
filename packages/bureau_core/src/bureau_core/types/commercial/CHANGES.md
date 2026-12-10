@@ -5,6 +5,12 @@ Every change to this type's rule and format files (`codes.yaml`, `excel_layout.y
 `bureau_core/tests/test_pack_versions.py`; each generated file records the version (`out_file.pack_version`).
 A change goes live on the day it is deployed.
 
+## 2026.7 (2026-12-10) — checksum 8a4c57ca40c4
+
+AS telephone (owner 2026-12-10): split into STD code (field 13) and number(s) (field 14), as in the manually built file
+the CIC accepted: `0674-3137080` -> `0674` | `3137080`. A later number with the same STD code drops it
+(`0674-3137080,0674-2303999` -> `0674` | `3137080,2303999`); a value without `-` stays whole in field 14.
+
 ## 2026.6 (2026-12-10) — checksum b4c568256fb7
 
 CR field 15 (owner 2026-12-10): the asset class from the LMS (0001 standard, 0006-0008 SMA-0/1/2, 0012 NPA ...), as

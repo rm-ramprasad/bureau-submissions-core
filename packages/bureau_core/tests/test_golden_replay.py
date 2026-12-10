@@ -149,12 +149,21 @@ def old_app_cr15(raw: dict[str, Any]) -> None:
     raise AssertionError("CR field 15 not found")
 
 
+def old_app_as_phone(raw: dict[str, Any]) -> None:
+    """AS fields 13-14 as the old app wrote them: 13 blank, the whole telephone in 14."""
+    fields = next(c for c in raw["group"]["children"] if c["tag"] == "AS")["field_list"]
+    i = next(n for n, f in enumerate(fields) if isinstance(f, dict) and f.get("args") == {"part": "area"})
+    fields[i] = "blank"
+    fields[i + 1] = {"source": "contacts.telephone", "max_len": 55}
+
+
 @pytest.mark.parametrize("code", list(CREDIT_BUREAUS))
 def test_commercial_delimited(code: BureauCode) -> None:
     batch, result = load("commercial_nbfc_001")
     raw = yaml.safe_load(type_definition(SubmissionType.COMMERCIAL).path("layout.yaml").read_text(encoding="utf-8"))
     raw["versions"]["active"] = "3.10"  # the golden files are UCRF 3.10; pre-3.10 is test_layout_versions.py
     old_app_cr15(raw)  # and the old app wrote DPD first in CR field 15 (now the asset class, test_layout_versions.py)
+    old_app_as_phone(raw)  # and the whole telephone in AS field 14 (now split into STD code + number)
     layout = parse_delimited_layout(raw)
     got, _ = delimited.render_file(
         snapshot_data(batch, result, _children(layout)),

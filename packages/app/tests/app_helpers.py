@@ -5,6 +5,7 @@ from pathlib import Path
 from sqlalchemy import Engine, insert
 
 from bureau_core.contract import CanonicalBatch, ValidationResult
+from bureau_core.formats.delimited.formatters import VALUE_FORMATTERS
 from canonical.schema import ENTITY_TABLES
 from canonical.snapshot import SnapshotRepository
 
@@ -85,15 +86,21 @@ PRE_3_10 = {b"HD": 6, b"CR": 43, b"GS": 37, b"TS": 3}  # Commercial fields per l
 OLD_CR15 = {b"1000": b"0001", b"1045": b"0007", b"1430": b"0004"}
 
 
+def _phone(value: str, part: str) -> str | None:
+    return VALUE_FORMATTERS["phone_part"](value, {}, {"part": part})
+
+
 def commercial_expected(content: bytes) -> bytes:
     """A Commercial golden file (old app, UCRF 3.10) as this app writes it: the pre-3.10 layout, and CR field 15 as
-    the asset class."""
+    the asset class, AS 13-14 as STD code and number."""
 
     def cr15(line: bytes) -> bytes:
-        if not line.startswith(b"CR|"):
-            return line
         f = line.split(b"|")
-        f[14] = OLD_CR15[f[14]]
+        if line.startswith(b"CR|"):
+            f[14] = OLD_CR15[f[14]]
+        elif line.startswith(b"AS|") and f[13]:  # the telephone split into STD code (13) and number (14)
+            phone = f[13].decode()
+            f[12], f[13] = ((_phone(phone, part) or "").encode() for part in ("area", "number"))
         return b"|".join(f)
 
     return b"\r\n".join(cr15(x) for x in pre_3_10(content).split(b"\r\n"))

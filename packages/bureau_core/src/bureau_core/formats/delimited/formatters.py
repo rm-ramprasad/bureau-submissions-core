@@ -59,6 +59,22 @@ def _word_part(value, row, args) -> str | None:
     return parts[part - 1] or None
 
 
+def _phone_part(value, row, args) -> str | None:
+    """STD code or number(s) of a telephone held as 'STD-number' (Commercial AS 13/14, owner 2026-12-10), as in the
+    manually built file: '0674-3137080' -> '0674' | '3137080'. The first number's STD code is the area code; a later
+    number with the same code drops it ('0674-3137080,0674-2303999' -> '0674' | '3137080,2303999'), one with another
+    code keeps it. No '-' in the first number: no area code, the value as is."""
+    text = str(value).strip()
+    numbers = [n.strip() for n in text.split(",") if n.strip()]
+    if not numbers or "-" not in numbers[0]:
+        return None if args["part"] == "area" else text or None
+    area = numbers[0].split("-", 1)[0].strip()
+    if args["part"] == "area":
+        return area or None
+    rest = [n.split("-", 1)[1].strip() if n.split("-", 1)[0].strip() == area else n for n in numbers]
+    return ",".join(rest) or None
+
+
 VALUE_FORMATTERS = {
     **TUDF_FORMATTERS,
     "signed_amount_leading": _signed_amount_leading,
@@ -67,4 +83,5 @@ VALUE_FORMATTERS = {
     "amount_truncated": _amount_truncated,
     "signed_amount_truncated": _signed_amount_truncated,
     "word_part": _word_part,
+    "phone_part": _phone_part,
 }
