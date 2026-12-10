@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from app_helpers import GOLDEN, pre_3_10
+from app_helpers import GOLDEN, commercial_expected
 from sqlalchemy import Column, Date, Integer, MetaData, Numeric, String, Table, func, insert, select
 from test_worker_golden import GOLDEN_FILES, worker  # noqa: F401  (fixture)
 
@@ -296,7 +296,9 @@ def test_the_master_snapshot_writes_the_golden_files(engine, worker, name):  # n
             golden = (GOLDEN_FILES / f"consumer_nbfc_001_{bureau}_via_excel.txt").read_bytes()
             assert sorted(content) == sorted(golden) and len(content) == len(golden), bureau
             continue
-        golden = pre_3_10((GOLDEN_FILES / f"commercial_nbfc_001_{bureau}.txt").read_bytes())  # golden files: UCRF 3.10
+        golden = commercial_expected(
+            (GOLDEN_FILES / f"commercial_nbfc_001_{bureau}.txt").read_bytes()
+        )  # golden files: UCRF 3.10
         golden_lines = golden.split(b"\r\n")
         lines = content.split(b"\r\n")
         extra = list((Counter(lines) - Counter(golden_lines)).elements())

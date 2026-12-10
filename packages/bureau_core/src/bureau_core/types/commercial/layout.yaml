@@ -168,9 +168,9 @@ record:
     - {source: restructured_notional_amount, format: amount}               # 12 notional amount restructured
     - {source: maturity_date, format: ddmmyyyy}                            # 13 expiry / maturity date
     - {source: renewal_date, format: ddmmyyyy}                             # 14 loan renewal date
-    - alternatives:                                                        # 15 DPD as 1nnn, or the asset class
-        - {source: days_past_due, check: not_null, format: dpd_1nnn}
-        - {source: asset_classification, translate: asset_classification}
+    - alternatives:                                                        # 15 asset class (owner 2026-12-10), else DPD as 1nnn
+        - {source: asset_classification, check: not_null, translate: asset_classification}
+        - {source: days_past_due, format: dpd_1nnn}
     - {source: asset_classification_date, format: ddmmyyyy}                # 16 asset classification date
     - {source: amount_overdue, check: not_null, format: amount}             # 17 amount overdue (0 when none)
     - {source: overdue_bucket_1, format: amount}                           # 18 overdue 1-30 days

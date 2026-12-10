@@ -11,6 +11,7 @@ import os
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -134,11 +135,26 @@ def test_consumer_via_bureau_excel(code: BureauCode) -> None:
     check(f"consumer_nbfc_001_{code.value.lower()}_via_excel.txt", converted)
 
 
+def old_app_cr15(raw: dict[str, Any]) -> None:
+    """CR field 15 as the old app wrote it: DPD as 1nnn first, else the asset class."""
+    for field in raw["record"]["field_list"]:
+        if (
+            isinstance(field, dict)
+            and "alternatives" in field
+            and field["alternatives"][0]["source"] == "asset_classification"
+        ):
+            cls, dpd = field["alternatives"]
+            field["alternatives"] = [{**dpd, "check": "not_null"}, {k: v for k, v in cls.items() if k != "check"}]
+            return
+    raise AssertionError("CR field 15 not found")
+
+
 @pytest.mark.parametrize("code", list(CREDIT_BUREAUS))
 def test_commercial_delimited(code: BureauCode) -> None:
     batch, result = load("commercial_nbfc_001")
     raw = yaml.safe_load(type_definition(SubmissionType.COMMERCIAL).path("layout.yaml").read_text(encoding="utf-8"))
     raw["versions"]["active"] = "3.10"  # the golden files are UCRF 3.10; pre-3.10 is test_layout_versions.py
+    old_app_cr15(raw)  # and the old app wrote DPD first in CR field 15 (now the asset class, test_layout_versions.py)
     layout = parse_delimited_layout(raw)
     got, _ = delimited.render_file(
         snapshot_data(batch, result, _children(layout)),

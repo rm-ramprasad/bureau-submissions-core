@@ -81,6 +81,24 @@ def install_golden_views(engine: Engine, as_of: str = "2026-09-30") -> None:
 PRE_3_10 = {b"HD": 6, b"CR": 43, b"GS": 37, b"TS": 3}  # Commercial fields per line in the active pre-3.10 layout
 
 
+# CR field 15 (owner 2026-12-10): the asset class, not DPD as 1nnn as the old app wrote it; the fixture's accounts
+OLD_CR15 = {b"1000": b"0001", b"1045": b"0007", b"1430": b"0004"}
+
+
+def commercial_expected(content: bytes) -> bytes:
+    """A Commercial golden file (old app, UCRF 3.10) as this app writes it: the pre-3.10 layout, and CR field 15 as
+    the asset class."""
+
+    def cr15(line: bytes) -> bytes:
+        if not line.startswith(b"CR|"):
+            return line
+        f = line.split(b"|")
+        f[14] = OLD_CR15[f[14]]
+        return b"|".join(f)
+
+    return b"\r\n".join(cr15(x) for x in pre_3_10(content).split(b"\r\n"))
+
+
 def pre_3_10(content: bytes) -> bytes:
     """A UCRF 3.10 Commercial golden file cut to the pre-3.10 layout (owner 2026-12-09): the fields 3.10 added are
     the last ones of HD, CR, GS and TS; the trailing '|' stays."""
