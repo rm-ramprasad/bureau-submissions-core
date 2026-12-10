@@ -86,6 +86,7 @@ class Field:
     width: int | None = None  # fixed segments: the field's width
     align: str = "left"  # fixed segments: left (pad right) or right (pad left)
     pad: str = " "
+    since: str | None = None  # layout version that added the field (versions:); left out of earlier versions
 
 
 @dataclass(frozen=True)
@@ -159,6 +160,7 @@ def _field(where: str, spec) -> Field:
         width=spec.get("width"),
         align=spec.get("align", "left"),
         pad=str(spec.get("pad", " ")),
+        since=None if spec.get("since") is None else str(spec["since"]),
     )
     given = sum(map(bool, (f.source, f.const is not None, f.blank, f.alternatives)))
     if given != 1:
@@ -179,7 +181,18 @@ def _field(where: str, spec) -> Field:
     return f
 
 
-def _segment(where: str, spec: dict, source: str | None = None) -> Segment:
+def _in_version(f: Field, versions: tuple[str, ...], active: str | None) -> bool:
+    """A field is written unless it has `since` a version later than the active one."""
+    if f.since is None:
+        return True
+    if f.since not in versions:
+        raise LayoutError(f"since {f.since!r}: not one of versions.known {list(versions)}")
+    return versions.index(f.since) <= versions.index(active)
+
+
+def _segment(
+    where: str, spec: dict, source: str | None = None, versions: tuple[str, ...] = (), active: str | None = None
+) -> Segment:
     _known(
         where,
         spec,
@@ -209,6 +222,9 @@ def _segment(where: str, spec: dict, source: str | None = None) -> Segment:
             f"{where} {tag}: declares {spec.get('fields')} fields, field_list gives {len(fields) + 1} "
             "(field 1 is the tag)"
         )
+    if any(f.since for f in fields) and not versions:
+        raise LayoutError(f"{where} {tag}: a field has since: but the layout has no versions:")
+    fields = tuple(f for f in fields if _in_version(f, versions, active))
     rows, by = spec.get("rows"), spec.get("by")
     if rows is not None and (rows not in canonical_model().entities or by not in ("party_key", "account_key")):
         raise LayoutError(f"{where} {tag}: rows must be a canonical entity and by party_key or account_key")
@@ -219,7 +235,7 @@ def _segment(where: str, spec: dict, source: str | None = None) -> Segment:
         total = (spec.get("tag_width") or len(tag)) + sum(f.width or 0 for f in fields)
         if spec.get("length") != total:
             raise LayoutError(f"{where} {tag}: declares length {spec.get('length')}, the widths add up to {total}")
-    children = tuple(_segment(f"{where} {tag} child", c) for c in spec.get("children", []))
+    children = tuple(_segment(f"{where} {tag} child", c, None, versions, active) for c in spec.get("children", []))
     if any(c.rows is None for c in children):
         raise LayoutError(f"{where} {tag}: child lines need rows and by")
     return Segment(
@@ -319,12 +335,28 @@ def parse_line_layout(raw: dict) -> LineLayout:
     )
 
 
+def _versions(raw: dict) -> tuple[tuple[str, ...], str | None]:
+    """versions: {known: [oldest .. newest], active: <one of known>}: the toggle between layout versions.
+    `fields:` counts and field_list are the newest version's; `since: <version>` fields are left out of older ones."""
+    spec = raw.get("versions")
+    if spec is None:
+        return (), None
+    _known("versions", spec, {"known", "active"})
+    known = tuple(str(v) for v in spec.get("known") or ())
+    active = None if spec.get("active") is None else str(spec["active"])
+    if not known or active not in known or len(set(known)) != len(known):
+        raise LayoutError("versions: known must list distinct versions and active must be one of them")
+    return known, active
+
+
 def parse_layout(raw: dict) -> Layout:
-    _known("layout", raw, {"layout", "encoding", "header", "group", "record", "trailer", "uses"})
+    _known("layout", raw, {"layout", "encoding", "header", "group", "record", "trailer", "uses", "versions"})
+    versions, active = _versions(raw)
+    seg = lambda where, spec, source=None: _segment(where, spec, source, versions, active)  # noqa: E731
     _known("encoding", raw.get("encoding", {}), set(Encoding.__dataclass_fields__))
     encoding = Encoding(**raw.get("encoding", {}))
-    group = _segment("group", raw["group"], "party")
-    record = _segment("record", raw["record"], "account")
+    group = seg("group", raw["group"], "party")
+    record = seg("record", raw["record"], "account")
     if group.source != "party" or record.source != "account":
         raise LayoutError("group lines come from party, record lines from account")
     split = raw["group"].get("split_by")
@@ -334,17 +366,17 @@ def parse_layout(raw: dict) -> Layout:
     for entity, by in aux:
         if entity not in canonical_model().entities or by not in ("party_key", "account_key"):
             raise LayoutError(f"uses: {entity} / {by}: unknown entity or key")
-    tags = [s.tag for s in (_segment("header", raw["header"]), group, record, *group.children, *record.children)]
+    tags = [s.tag for s in (seg("header", raw["header"]), group, record, *group.children, *record.children)]
     if len(tags) != len(set(tags)):
         raise LayoutError("duplicate segment tags")
     return Layout(
-        name=raw["layout"],
+        name=raw["layout"] + (f" ({active})" if active else ""),
         encoding=encoding,
-        header=_segment("header", raw["header"]),
+        header=seg("header", raw["header"]),
         group=group,
         group_split=split,
         record=record,
-        trailer=_segment("trailer", raw["trailer"]),
+        trailer=seg("trailer", raw["trailer"]),
         aux=aux,
     )
 

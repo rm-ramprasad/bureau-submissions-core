@@ -13,13 +13,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+import yaml
 
 from bureau_core.bureau import BureauProfile
 from bureau_core.canonical import canonical_model
 from bureau_core.contract import CanonicalBatch, ValidationResult, check_batch, json_schema, snapshot_data
 from bureau_core.enums import CREDIT_BUREAUS, BureauCode, ReportingCycle, SubmissionType
 from bureau_core.formats.delimited import engine as delimited
-from bureau_core.formats.delimited.layout import load_layout as load_delimited_layout
+from bureau_core.formats.delimited.layout import parse_layout as parse_delimited_layout
 from bureau_core.formats.excel import excel_layout
 from bureau_core.formats.excel.engine import render_workbook
 from bureau_core.formats.tudf import engine as tudf
@@ -136,7 +137,9 @@ def test_consumer_via_bureau_excel(code: BureauCode) -> None:
 @pytest.mark.parametrize("code", list(CREDIT_BUREAUS))
 def test_commercial_delimited(code: BureauCode) -> None:
     batch, result = load("commercial_nbfc_001")
-    layout = load_delimited_layout(type_definition(SubmissionType.COMMERCIAL).path("layout.yaml"))
+    raw = yaml.safe_load(type_definition(SubmissionType.COMMERCIAL).path("layout.yaml").read_text(encoding="utf-8"))
+    raw["versions"]["active"] = "3.10"  # the golden files are UCRF 3.10; pre-3.10 is test_layout_versions.py
+    layout = parse_delimited_layout(raw)
     got, _ = delimited.render_file(
         snapshot_data(batch, result, _children(layout)),
         AS_OF,

@@ -11,6 +11,13 @@
 
 layout: CUCRF-3.10
 
+# Layout version toggle (owner 2026-12-09). field_list and `fields:` are UCRF 3.10's; fields marked `since: "3.10"`
+# are left out of pre-3.10, the layout of the manually built file the CIC accepted cleanly (no HD 7 / TS 4 filler,
+# no CR 44-45 UFCE, no GS 38 Udyam). To move to 3.10, set active: "3.10" (and add a CHANGES.md entry).
+versions:
+  known: ["pre-3.10", "3.10"]
+  active: "pre-3.10"
+
 encoding:
   delimiter: "|"
   line_end: "\r\n"
@@ -33,7 +40,7 @@ header:
     - {source: run.created_date, format: ddmmyyyy}                         # 4 date of creation & certification
     - {source: run.as_of_date, format: ddmmyyyy}                           # 5 reporting / cycle date
     - {source: run.cycle, max_len: 2}                                      # 6 reporting cycle (DL W1 W2 W3 ME ...)
-    - blank                                                                # 7 filler
+    - {blank: true, since: "3.10"}                                         # 7 filler
 
 # ------------------------------------------------------------------ BS borrower (7.2), once per loan account
 group:
@@ -200,8 +207,8 @@ record:
     - {source: dispute_id, max_len: 20}                                    # 41 dispute ID (corrections only)
     - {const: "01"}                                                        # 42 transaction type: 01 normal submission
     - {source: other_lenders, max_len: 42}                                 # 43 other banks / FIs
-    - {source: ufce_amount, format: amount}                                # 44 UFCE amount
-    - {source: ufce_date, format: ddmmyyyy}                                # 45 UFCE date
+    - {source: ufce_amount, format: amount, since: "3.10"}                 # 44 UFCE amount
+    - {source: ufce_date, format: ddmmyyyy, since: "3.10"}                 # 45 UFCE date
   children:
     # ---------------------------------------------------------------- GS guarantor (7.6)
     - tag: GS
@@ -246,7 +253,7 @@ record:
         - {source: fax_area_code, max_len: 6}                              # 35 fax area code
         - {source: fax, max_len: 55}                                       # 36 fax number(s)
         - {source: guarantee_invocation_date, format: ddmmyyyy}            # 37 guarantee invocation date
-        - {source: udyam, max_len: 30}                                     # 38 Udyam registration number
+        - {source: udyam, max_len: 30, since: "3.10"}                      # 38 Udyam registration number
     # ---------------------------------------------------------------- SS security (7.7)
     - tag: SS
       fields: 7
@@ -282,4 +289,4 @@ trailer:
   field_list:
     - {source: count.BS, check: none, format: int}                         # 2 number of borrower segments
     - {source: count.CR, check: none, format: int}                         # 3 number of credit facility segments
-    - blank                                                                # 4 filler
+    - {blank: true, since: "3.10"}                                         # 4 filler

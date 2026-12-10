@@ -76,3 +76,17 @@ def install_golden_views(engine: Engine, as_of: str = "2026-09-30") -> None:
                         f"'{as_of}' AS as_of_date, {', '.join(columns)} FROM automn.src_{submission_type}_{entity}"
                     )
                 )
+
+
+PRE_3_10 = {b"HD": 6, b"CR": 43, b"GS": 37, b"TS": 3}  # Commercial fields per line in the active pre-3.10 layout
+
+
+def pre_3_10(content: bytes) -> bytes:
+    """A UCRF 3.10 Commercial golden file cut to the pre-3.10 layout (owner 2026-12-09): the fields 3.10 added are
+    the last ones of HD, CR, GS and TS; the trailing '|' stays."""
+
+    def cut(line: bytes) -> bytes:
+        n = PRE_3_10.get(line[:2])
+        return line if n is None else b"|".join(line.split(b"|")[:n]) + b"|"
+
+    return b"\r\n".join(cut(x) for x in content.split(b"\r\n"))
