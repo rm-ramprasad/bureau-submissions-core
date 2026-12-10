@@ -43,6 +43,7 @@ markers = [
     "workbook: needs the local input workbooks (gitignored); skipped when BSC_WORKBOOK_DIR is not set",
     "db: needs a SQL Server or Postgres container (CI database job)",
     "perf: performance regression (nightly)",
+    "linkage: runs the post-write linkage check (needs the customer tables and the LMS position, i.e. the master path)",
 ]
 
 [tool.coverage.run]
