@@ -35,11 +35,11 @@ header:
     - {source: run.cycle, max_len: 2}                                      # 6 reporting cycle (DL W1 W2 W3 ME ...)
     - blank                                                                # 7 filler
 
-# ------------------------------------------------------------------ BS borrower (7.2), once per borrower and branch
+# ------------------------------------------------------------------ BS borrower (7.2), once per loan account
 group:
   tag: BS
   fields: 27
-  split_by: account.branch_code  # the same borrower is reported once per member branch
+  split_by: account.account_key  # owner 2026-12-09: one BS-AS-RS-CR-GS-SS set per loan account (implies per branch)
   field_list:
     - {source: account.branch_code, max_len: 15}                           # 2 member branch code
     - {source: account.previous_branch_code, max_len: 15}                  # 3 previous member branch code
