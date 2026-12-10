@@ -21,6 +21,14 @@ def bureau_repo(engine, clock):  # noqa: F811
 
 
 @pytest.fixture(autouse=True)
+def linkage_only_on_the_master_path(request, monkeypatch):
+    """The linkage check reads the customer tables and the LMS position; tests that load a snapshot directly (no
+    upload behind it) skip it. Tests marked `linkage` (the master path) run it."""
+    if request.node.get_closest_marker("linkage") is None:
+        monkeypatch.setattr("app.pipeline.outputs.LINKAGE_CHECKED", set())
+
+
+@pytest.fixture(autouse=True)
 def second_client_id(engine):  # noqa: F811
     """tenant_id stays on every table (Option A, one client per installation); a second id lets the tests keep
     checking that queries are scoped by it."""

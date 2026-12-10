@@ -38,6 +38,7 @@ from sources.master import compile_master
 from sources.master_load import entities_to_master, typed
 from sources.master_parity import rekeyed as per_account
 
+pytestmark = pytest.mark.linkage  # the worker runs the linkage check on these files (owner 2026-12-10)
 AS_OF = date(2026, 9, 30)
 KINDS = {"date": Date, "amount": Numeric(20, 2), "number": Integer, "id": Integer}
 
@@ -554,3 +555,33 @@ def test_lms_accounts_join_the_uploaded_sanctions_and_the_rest_are_listed(engine
                          submission_type="COMMERCIAL", as_of_date=AS_OF, app_engine=engine, source_engine=engine,
                          snapshots=SnapshotRepository(engine), owner="t")  # fmt: skip
     assert result.row_counts["account"] == len(batch["entities"]["account"])  # NEW-1 is not reported
+
+
+def test_a_segment_tied_to_another_borrower_fails_the_request_and_names_the_record(engine, worker):  # noqa: F811
+    """Owner 2026-12-10 ("1b"): the written file is checked against the upload. A guarantor that is not one of the
+    account's sanction's (here: the upload changed after the snapshot) fails the request; no bureau file is kept, the
+    message and the review Excel's Linkage problems sheet name the account, line and segment."""
+    import openpyxl
+    from sqlalchemy import update
+
+    from app.validation.run import validate_snapshot
+    from app.validation.settings import load_rule_set
+    from canonical.master.tables import dm_sanction_guarantor
+
+    sid, _batch = extract_from_master(engine, "commercial_nbfc_001")
+    validate_snapshot(engine, SnapshotRepository(engine), sid, load_rule_set(engine, "nbfc_001", "COMMERCIAL"))
+    with engine.begin() as conn:  # the upload now holds other guarantors than the snapshot the file is written from
+        conn.execute(update(dm_sanction_guarantor).values(pan="ZZZZZ9999Z", full_name="SOMEONE ELSE"))
+    b = worker.requests.create_batch(
+        "nbfc_001", AS_OF, RunMode.GENERATE, ["COMMERCIAL"], list(CREDIT_BUREAUS),
+        reporting_cycle=ReportingCycle.MONTH_END, snapshot_id=sid,
+    )  # fmt: skip
+    worker.run_once()
+    for row in worker.requests.list_batch(b):
+        assert row.status.value == "FAILED"
+        assert row.output_file_path is None
+        assert "Linkage check failed" in row.error_message and "GS" in row.error_message, row.error_message
+        book = openpyxl.load_workbook(row.review_file_path, read_only=True)
+        problems = list(book["Linkage problems"].iter_rows(values_only=True))
+        assert problems[0][:3] == ("Account", "Line", "Segment")
+        assert {r[2] for r in problems[1:]} == {"GS"} and all(r[0] and r[1] for r in problems[1:])
