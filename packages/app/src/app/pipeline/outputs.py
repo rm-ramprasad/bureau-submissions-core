@@ -235,6 +235,38 @@ def _rejected(engine, snapshot_id: int) -> int:
         )
 
 
+LINKAGE_CHECKED = {"COMMERCIAL"}  # owner 2026-12-10: Commercial first, Consumer later
+
+
+def _linkage(services, tenant, snapshot: Snapshot, submission_type: str, layout_file: Path, named) -> list:
+    """Every segment of the written file(s) tied to the wrong sanction or borrower (bureau_core linkage.check)."""
+    if submission_type.upper() not in LINKAGE_CHECKED:
+        return []
+    from bureau_core.formats.delimited.layout import load_layout
+    from bureau_core.formats.delimited.linkage import check
+    from sources.linkage import expected_rows
+
+    layout = load_layout(layout_file)
+    expected = expected_rows(services.app_engine, tenant.tenant_id, submission_type, snapshot.as_of_date)
+    return [p for _key, _name, content, _stats in named for p in check(content, layout, expected)]
+
+
+def _linkage_sheet(problems: list) -> list[list]:
+    rows: list[list] = [["Account", "Line", "Segment", "Found in the file", "Expected (upload)", "Problem"]]
+    return rows + [[p.account, p.line, p.segment, p.found, p.expected, p.message] for p in problems]
+
+
+def _linkage_message(problems: list) -> str:
+    shown = "; ".join(
+        f"account {p.account} line {p.line} {p.segment}: {p.message} (found {p.found})" for p in problems[:3]
+    )
+    more = f" and {len(problems) - 3} more" if len(problems) > 3 else ""
+    return (
+        f"Linkage check failed: {len(problems)} segment(s) do not belong to their account's sanction: {shown}{more}. "
+        "No bureau file was kept; see the Linkage problems sheet of the review Excel."
+    )
+
+
 def generate_file_with_review(
     services, tenant, request: SubmissionRequest, snapshot: Snapshot, bureau: BureauProfile, write_files
 ) -> RequestResult:
@@ -267,12 +299,14 @@ def generate_file_with_review(
         if Path(name).name != name:
             raise ValueError(f"File name {name!r} from the bureau profile must not contain a path")
         named.append((key, name, content, stats))
+    linkage_problems = _linkage(services, tenant, snapshot, submission_type, layout_file, named)
     summary: list[list] = []
     for _key, name, content, _stats in named:
         summary += ([["", ""]] if summary else []) + _file_summary(content, name, bureau, snapshot, delimiter)
     stem = Path(named[0][1]).stem
     review = _workbook(
         {
+            **({"Linkage problems": _linkage_sheet(linkage_problems)} if linkage_problems else {}),
             "Summary": summary,
             "Loans": _loans(engine, snapshot.snapshot_id),
             "Findings": _findings(engine, snapshot.snapshot_id),
@@ -280,6 +314,12 @@ def generate_file_with_review(
             "Data quality": _data_quality(engine, snapshot.batch_id, submission_type),
         }
     )
+    if linkage_problems:  # owner 2026-12-10: a segment tied to the wrong borrower fails the request, no file kept
+        review_uri = services.store.put(f"{folder}/{stem}-review.xlsx", review, XLSX)
+        _fingerprint(
+            services, request, snapshot, bureau, outputfiles.REVIEW_EXCEL, f"{stem}-review.xlsx", review_uri, review
+        )
+        raise OutputsNotMatched(_linkage_message(linkage_problems), review_uri)
     uris = []
     for _key, name, content, stats in named:
         uri = services.store.put(f"{folder}/{name}", content, "text/plain")  # never overwrites
