@@ -96,8 +96,8 @@ group:
           max_len: 6
         - {source: country, translate: country}                            # 11 country
         - {source: contacts.mobile, max_len: 55}                           # 12 mobile number(s)
-        - blank                                                            # 13 telephone area code (held in the number)
-        - {source: contacts.telephone, max_len: 55}                        # 14 telephone number(s)
+        - {source: contacts.telephone, format: phone_part, args: {part: area}, max_len: 6}     # 13 telephone area code (STD)
+        - {source: contacts.telephone, format: phone_part, args: {part: number}, max_len: 55}  # 14 telephone number(s)
         - blank                                                            # 15 filler
         - source: contacts.email                                           # 16 e-mail: read from the registered office
           format: lower_text
