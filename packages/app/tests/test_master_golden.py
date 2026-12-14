@@ -585,3 +585,41 @@ def test_a_segment_tied_to_another_borrower_fails_the_request_and_names_the_reco
         problems = list(book["Linkage problems"].iter_rows(values_only=True))
         assert problems[0][:3] == ("Account", "Line", "Segment")
         assert {r[2] for r in problems[1:]} == {"GS"} and all(r[0] and r[1] for r in problems[1:])
+
+
+def test_the_file_structure_is_in_the_review_excel_and_on_screen(engine, worker, make_api, tmp_path):  # noqa: F811
+    """Owner 2026-12-10 ("1a"): the written Commercial file read back, one row per borrower set with its sanction from
+    the upload: the review Excel's File structure sheet and the Summary page (GET /requests/<id>/structure) agree."""
+    import openpyxl
+
+    from app.ports.files import LocalFileStore
+    from app.validation.run import validate_snapshot
+    from app.validation.settings import load_rule_set
+
+    sid, batch = extract_from_master(engine, "commercial_nbfc_001")
+    validate_snapshot(engine, SnapshotRepository(engine), sid, load_rule_set(engine, "nbfc_001", "COMMERCIAL"))
+    b = worker.requests.create_batch(
+        "nbfc_001", AS_OF, RunMode.GENERATE, ["COMMERCIAL"], ["CIBIL"],
+        reporting_cycle=ReportingCycle.MONTH_END, snapshot_id=sid,
+    )  # fmt: skip
+    worker.run_once()
+    (row,) = worker.requests.list_batch(b)
+    assert row.status.value == "SUCCEEDED", row.error_message
+    sheet = list(
+        openpyxl.load_workbook(row.review_file_path, read_only=True)["File structure"].iter_rows(values_only=True)
+    )
+    assert sheet[0][:2] == ("File structure", "OK")
+    header = next(r for r in sheet if r and r[0] == "Set")
+    sets = [r for r in sheet[sheet.index(header) + 1 :] if r and str(r[0]).isdigit()]  # cells are text
+    assert len(sets) == row.accepted_records and all(r[header.index("Status")] == "OK" for r in sets)
+    refs = set(refs_of(batch).values())
+    assert {r[header.index("Sanction")] for r in sets} <= refs and all(r[header.index("Sanction")] for r in sets)
+
+    api = make_api(store=LocalFileStore(tmp_path / "files"))
+    status, data = api.get(f"/requests/{row.request_id}/structure")
+    assert status == 200, data
+    assert data["issue_count"] == 0 and data["file_name"] == row.output_file_name
+    assert [(r["set"], r["account"], r["sanction"]) for r in data["rows"]] == [
+        (int(r[0]), r[header.index("Account")], r[header.index("Sanction")]) for r in sets
+    ]
+    assert data["totals"]["CR"] == len(sets) and data["trailer"]["CR"] == str(len(sets))

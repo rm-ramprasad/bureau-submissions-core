@@ -352,6 +352,37 @@ def reconciliation_of(request_id: int):
     return jsonify(stored)
 
 
+@bp.get("/requests/<int:request_id>/structure")
+def structure_of(request_id: int):
+    """A generated Commercial file's structure (owner 2026-12-10, "1a"): the stored file read back, one row per
+    borrower set with its checks, as the review Excel's File structure sheet. Opened from Summary, next to view."""
+    from app.pipeline.structure import file_structure, has_structure, sanctions
+    from bureau_core.formats.delimited.structure import as_json
+    from sources.linkage import expected_rows
+
+    s = svc()
+    req = _own_request(request_id)
+    if not has_structure(str(req.submission_type)):
+        fail(
+            f"Request {request_id} is {req.submission_type}: a structure summary is kept for Commercial files only", 404
+        )
+    if req.status is not RequestStatus.SUCCEEDED or not req.output_file_path:
+        fail(f"Request {request_id} has no bureau file to summarise (status {req.status.value})", 404)
+    if not s.store.owns(req.output_file_path):
+        fail(f"The file for request {request_id} is not in the storage this app is configured for", 404)
+    try:
+        content = b"".join(s.store.read_chunks(req.output_file_path))
+    except StoredFileNotFound:
+        fail(f"The file {req.output_file_path} no longer exists in storage (deleted or purged).", 404)
+    expected = expected_rows(s.engine, req.tenant_id, str(req.submission_type), req.as_of_date)
+    st = file_structure(content, str(req.submission_type), sanctions(expected))
+    audit.record(
+        s.engine, current_user(), "FILE_VIEWED", tenant_id=req.tenant_id, target=request_id, kind="structure",
+        file=req.output_file_name, location=req.output_file_path,
+    )  # fmt: skip
+    return jsonify(file_name=req.output_file_name, as_of_date=req.as_of_date.isoformat(), **as_json(st))
+
+
 @bp.get("/requests/<int:request_id>/<kind>")
 def download(request_id: int, kind: str):
     """Audit the download, then hand out a short-lived link ({"url": ...}). A locally stored file (development)
