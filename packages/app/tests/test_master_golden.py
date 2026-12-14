@@ -619,6 +619,7 @@ def test_the_file_structure_is_in_the_review_excel_and_on_screen(engine, worker,
     status, data = api.get(f"/requests/{row.request_id}/structure")
     assert status == 200, data
     assert data["issue_count"] == 0 and data["file_name"] == row.output_file_name
+    assert data["data_quality"] == ""  # no borrower of the file has other details on another sanction
     assert [(r["set"], r["account"], r["sanction"]) for r in data["rows"]] == [
         (int(r[0]), r[header.index("Account")], r[header.index("Sanction")]) for r in sets
     ]
