@@ -124,3 +124,24 @@ def test_one_borrower_carries_the_same_bs_and_as_in_every_set_but_the_branch_may
     found = issues(file(borrower_set(), other))
     assert any(x.startswith("BS differs from set 1 (same PAN AAACB1111B) in field(s)") for x in found)
     assert "AS lines differ from set 1 (same PAN AAACB1111B)" in found
+
+
+def test_a_difference_names_each_field_with_both_values():
+    """Owner 2026-12-14: the user sees what differs, value by value, not only that something does."""
+    other = borrower_set("A2", branch="BR2")
+    other["BS"] = [line(LAYOUT.group, id__PAN="AAACB1111B", full_name="BORROWER 1", account__branch_code="BR2")]
+    other["AS"] = [line(CHILD["AS"], address_category="04"), line(CHILD["AS"], address_category="02")]
+    st = structure(file(borrower_set(), other), LAYOUT, {}, OPTIONAL)
+    name_at = positions(LAYOUT.group, "full_name")[0] + 1
+    bs, as_ = as_json(st)["rows"][1]["differences"]
+    assert (bs["segment"], bs["other_set"], bs["other_account"]) == ("BS", 1, "A1")
+    (bs_line,) = bs["lines"]
+    assert bs_line["fields"] == [{"field": name_at, "other": "BORROWER ONE", "this": "BORROWER 1"}]  # branch left out
+    assert as_["segment"] == "AS"
+    paired, extra = as_["lines"]
+    assert (
+        paired["fields"] == [{"field": 2, "other": "01", "this": "04"}] and paired["other_line"] and paired["this_line"]
+    )
+    assert extra["other_line"] == 0 and extra["fields"] == [{"field": 2, "other": "", "this": "02"}]
+    what = next(r for r in sheet(st) if r and r[0] == 2)[-1]
+    assert f"field {name_at}: 'BORROWER ONE' (set 1) -> 'BORROWER 1'" in what and "has no match in set 1" in what

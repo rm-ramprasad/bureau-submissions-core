@@ -20,6 +20,28 @@ from bureau_core.formats.delimited.linkage import BorrowerSet, Line, Reader, chi
 
 
 @dataclass
+class Compared:
+    """One line of this set against the earlier set's line it should equal: the fields that differ (1-based, field 1
+    the tag) with both values. A line with no counterpart has `other_line` (or `this_line`) 0 and every non-blank field
+    listed."""
+
+    this_line: int
+    other_line: int
+    fields: list[tuple[int, str, str]]  # (field number, earlier set's value, this set's value)
+
+
+@dataclass
+class Difference:
+    """What an issue "X differs from set N" is about, so the screen can show it value by value."""
+
+    issue: str
+    segment: str
+    other_set: int
+    other_account: str
+    lines: list[Compared]
+
+
+@dataclass
 class SetRow:
     set_no: int
     line: int  # the set's first line in the file
@@ -29,6 +51,7 @@ class SetRow:
     pan: str
     counts: dict[str, int]  # segment tag -> lines in the set
     issues: list[str] = field(default_factory=list)
+    differences: list[Difference] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -73,6 +96,49 @@ def _differs(a: tuple[str, ...], b: tuple[str, ...], skip: frozenset[int] = froz
     return ", ".join(
         str(i + 1) for i in range(n) if i not in skip and (a[i] if i < len(a) else "") != (b[i] if i < len(b) else "")
     )
+
+
+def _compare(this: list[Line], other: list[Line], skip: frozenset[int] = frozenset()) -> list[Compared]:
+    """Lines of one segment in two sets: equal lines set aside, the rest paired in file order; a line left over
+    has no counterpart."""
+    key = lambda x: tuple(v for i, v in enumerate(x.fields) if i + 1 not in skip)  # noqa: E731
+    left, right = list(this), list(other)
+    for x in list(left):
+        match = next((y for y in right if key(y) == key(x)), None)
+        if match is not None:
+            left.remove(x)
+            right.remove(match)
+    out: list[Compared] = []
+    for n in range(max(len(left), len(right))):
+        a = left[n] if n < len(left) else None
+        b = right[n] if n < len(right) else None
+        fa, fb = (a.fields if a else ()), (b.fields if b else ())
+        fields = [
+            (i + 1, fb[i] if i < len(fb) else "", fa[i] if i < len(fa) else "")
+            for i in range(1, max(len(fa), len(fb)))
+            if i + 1 not in skip and (fa[i] if i < len(fa) else "") != (fb[i] if i < len(fb) else "")
+        ]
+        if fields:
+            out.append(Compared(a.number if a else 0, b.number if b else 0, fields))
+    return out
+
+
+def _flag(row: SetRow, issue: str, segment: str, other: SetRow, lines: list[Compared]) -> None:
+    row.issues.append(issue)
+    row.differences.append(Difference(issue, segment, other.set_no, other.account, lines))
+
+
+def _say(c: list[Compared], other_set: int) -> str:
+    """The differences in words, for the review Excel: field N: 'earlier' (set M) -> 'this'."""
+    parts = []
+    for x in c:
+        if not x.other_line:
+            parts.append(f"line {x.this_line} has no match in set {other_set}")
+        elif not x.this_line:
+            parts.append(f"set {other_set}'s line {x.other_line} is missing here")
+        else:
+            parts += [f"field {n}: '{o}' (set {other_set}) -> '{t}'" for n, o, t in x.fields]
+    return "; ".join(parts)
 
 
 def structure(
@@ -148,16 +214,18 @@ def structure(
             for tag in (gs_tag, ss_tag):
                 if _lines(s, tag) != _lines(first, tag):
                     msg = f"{tag} differs from account {first_row.account} (set {first_row.set_no}) of the same sanction {sanction}"
-                    row.issues.append(msg)
+                    _flag(row, msg, tag, first_row, _compare(s.of(tag), first.of(tag)))
     for pan, group in by_pan.items():
         first_row, first = group[0]
         for row, s in group[1:]:
             a, b = first.of(r.bs_tag)[0].fields, s.of(r.bs_tag)[0].fields
             fields = _differs(a, b, per_account)
             if fields:
-                row.issues.append(f"BS differs from set {first_row.set_no} (same PAN {pan}) in field(s) {fields}")
+                msg = f"BS differs from set {first_row.set_no} (same PAN {pan}) in field(s) {fields}"
+                _flag(row, msg, r.bs_tag, first_row, _compare(s.of(r.bs_tag), first.of(r.bs_tag), per_account))
             if _lines(s, as_tag) != _lines(first, as_tag):
-                row.issues.append(f"{as_tag} lines differ from set {first_row.set_no} (same PAN {pan})")
+                msg = f"{as_tag} lines differ from set {first_row.set_no} (same PAN {pan})"
+                _flag(row, msg, as_tag, first_row, _compare(s.of(as_tag), first.of(as_tag)))
 
     totals = {"sets": len(sets), **{t: sum(row.counts[t] for row in rows) for t in tags}}
     trailer: dict[str, str] = {}
@@ -182,10 +250,11 @@ def sheet(st: Structure) -> list[list]:
     out: list[list] = [["File structure", "OK" if not st.issue_count else f"{st.issue_count} issue(s) to look at"], []]
     if st.file_issues:
         out += [["File-level issue"]] + [[x] for x in st.file_issues] + [[]]
-    out.append(["Set", "Line", "Account", "Sanction", "Borrower", "PAN", *st.tags, "Status", "Issues"])
+    out.append(["Set", "Line", "Account", "Sanction", "Borrower", "PAN", *st.tags, "Status", "Issues", "What differs"])
     for r in st.rows:
         out.append([r.set_no, r.line, r.account, r.sanction, r.borrower, r.pan, *(r.counts[t] for t in st.tags),
-                    "OK" if r.ok else "Check", "; ".join(r.issues)])  # fmt: skip
+                    "OK" if r.ok else "Check", "; ".join(r.issues),
+                    " | ".join(f"{d.segment}: {_say(d.lines, d.other_set)}" for d in r.differences)])  # fmt: skip
     out += [[], ["Totals", "Lines"], ["Borrower sets", st.totals["sets"]]]
     out += [[t, st.totals[t]] for t in st.tags]
     out += [[f"Trailer says {t}", v] for t, v in st.trailer.items()]
@@ -209,6 +278,23 @@ def as_json(st: Structure) -> dict:
                 "pan": r.pan,
                 "counts": r.counts,
                 "issues": r.issues,
+                "differences": [
+                    {
+                        "issue": d.issue,
+                        "segment": d.segment,
+                        "other_set": d.other_set,
+                        "other_account": d.other_account,
+                        "lines": [
+                            {
+                                "this_line": c.this_line,
+                                "other_line": c.other_line,
+                                "fields": [{"field": n, "other": o, "this": t} for n, o, t in c.fields],
+                            }
+                            for c in d.lines
+                        ],
+                    }
+                    for d in r.differences
+                ],
             }
             for r in st.rows
         ],

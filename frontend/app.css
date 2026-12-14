@@ -442,3 +442,11 @@ dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px;
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
 .error { color: var(--bad); }
+
+/* File structure: what differs between two borrower sets */
+.diff-issue { margin: 4px 0 8px; }
+.diff-table { margin-top: 6px; width: auto; font-size: 13px; }
+.diff-table th, .diff-table td { padding: 4px 10px; }
+.diff-line td { background: var(--bg-soft, #f5f6fa); font-weight: 600; }
+.diff-old { color: var(--bad); background: var(--bad-bg); }
+.diff-new { color: var(--ok); background: var(--ok-bg); }
