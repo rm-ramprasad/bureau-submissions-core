@@ -153,15 +153,27 @@
       const tag = text.slice(fields[0].start, fields[0].end);
       const seg = { tag, start: ln.start, end: ln.end, fields: fields.slice(1).map((f, n) =>
         ({ tag: String(n + 2), start: f.start, valueStart: f.start, end: f.end })) };
-      const spec = known[tag];
-      if (!spec) { seg.bad = true; problem(ln.start, `Unknown segment "${tag}"`); }
-      else if (fields.length !== spec.fields_count) {
-        seg.fields.forEach((f) => { f.bad = true; });
-        problem(ln.start, `${tag} line has ${fields.length} fields; the layout has ${spec.fields_count}`);
-      }
+      seg.count = fields.length;
+      if (!known[tag]) { seg.bad = true; problem(ln.start, `Unknown segment "${tag}"`); }
       return seg;
     };
     const segs = lines.map(parse);
+
+    // ---- the layout version the file was written in (layout.yaml versions:, mirrored in labels.versions and kept
+    // equal to it by test_viewer_labels.py): the one its lines fit best; a tie goes to the active version, then the
+    // newest. Every line is then checked against that version's field counts.
+    const vs = labels.versions;
+    const countsOf = (v) => (v ? vs.fields_count[v] : Object.fromEntries(Object.entries(known).map(([t, s]) => [t, s.fields_count])));
+    const misfits = (v) => segs.filter((s) => known[s.tag] && s.count !== countsOf(v)[s.tag]).length;
+    const order = vs ? [vs.active, ...[...vs.known].reverse().filter((v) => v !== vs.active)] : [null];
+    const version = order.reduce((best, v) => (misfits(v) < misfits(best) ? v : best));
+    const counts = countsOf(version);
+    for (const seg of segs) {
+      if (known[seg.tag] && seg.count !== counts[seg.tag]) {
+        seg.fields.forEach((f) => { f.bad = true; });
+        problem(seg.start, `${seg.tag} line has ${seg.count} fields; the ${version ? `${version} ` : ""}layout has ${counts[seg.tag]}`);
+      }
+    }
 
     // ---- header and trailer
     const toHeader = (seg) => ({ start: seg.start, end: seg.end, fields: seg.fields.map((f) => ({
@@ -198,7 +210,7 @@
       if (val(2) !== String(groups)) problem(trailer.start, `${st.trailer} says ${val(2)} ${st.group} line(s); the file has ${groups}`);
       if (val(3) !== String(records.length)) problem(trailer.start, `${st.trailer} says ${val(3)} ${st.record} line(s); the file has ${records.length}`);
     }
-    return { length: text.length, style: "delimited", header, records, trailer, problems };
+    return { length: text.length, style: "delimited", version, header, records, trailer, problems };
   }
 
   // NeSL Form C CSV (bureau_core/formats/nesl.py): the column names, then one row per line; the creditor row first,

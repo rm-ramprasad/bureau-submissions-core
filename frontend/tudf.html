@@ -45,7 +45,7 @@
           <div><span class="muted">Records</span><strong x-text="F.num(result.records.length)"></strong></div>
           <div x-show="!nesl"><span class="muted">Trailer</span>
             <strong :class="result.trailer ? 'ok-text' : 'error-text'" x-text="result.trailer ? 'present' : 'missing'"></strong></div>
-          <div><span class="muted">Format</span><strong x-text="labels.layout + ' · ' + (nesl ? 'CSV, one row per line, grouped by LOANNO' : delimited ? 'pipe-delimited, one segment per line' : result.style === 'tlv' ? 'TUDF, tags with length (PN03N01)' : 'TUDF, plain tags (PNN01)')"></strong></div>
+          <div><span class="muted">Format</span><strong x-text="labels.layout + (result.version ? ' (written as ' + result.version + ')' : '') + ' · ' + (nesl ? 'CSV, one row per line, grouped by LOANNO' : delimited ? 'pipe-delimited, one segment per line' : result.style === 'tlv' ? 'TUDF, tags with length (PN03N01)' : 'TUDF, plain tags (PNN01)')"></strong></div>
           <div class="wide"><span class="muted">SHA-256 (compare with the submitted file)</span>
             <strong class="mono break" x-text="file.sha256 || 'calculating…'"></strong></div>
         </div>
