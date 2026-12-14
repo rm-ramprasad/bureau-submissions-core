@@ -897,6 +897,7 @@
    "HD": {
     "name": "Header",
     "fields_count": 7,
+    "fields_count_earlier": {"pre-3.10": 6},
     "fields": {
      "2": {
       "name": "Member ID",
@@ -1829,6 +1830,7 @@
    "CR": {
     "name": "Credit facility",
     "fields_count": 45,
+    "fields_count_earlier": {"pre-3.10": 43},
     "fields": {
      "2": {
       "name": "Account number",
@@ -2312,6 +2314,7 @@
    "GS": {
     "name": "Guarantor",
     "fields_count": 38,
+    "fields_count_earlier": {"pre-3.10": 37},
     "fields": {
      "2": {
       "name": "Filler",
@@ -2987,6 +2990,7 @@
    "TS": {
     "name": "File closure",
     "fields_count": 4,
+    "fields_count_earlier": {"pre-3.10": 3},
     "fields": {
      "2": {
       "name": "Number of borrower segments",

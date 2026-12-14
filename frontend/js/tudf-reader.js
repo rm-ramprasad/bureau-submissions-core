@@ -155,9 +155,12 @@
         ({ tag: String(n + 2), start: f.start, valueStart: f.start, end: f.end })) };
       const spec = known[tag];
       if (!spec) { seg.bad = true; problem(ln.start, `Unknown segment "${tag}"`); }
-      else if (fields.length !== spec.fields_count) {
+      // An earlier layout version (versions: in layout.yaml) leaves out trailing fields; its count is valid too.
+      else if (fields.length !== spec.fields_count
+               && !Object.values(spec.fields_count_earlier || {}).includes(fields.length)) {
         seg.fields.forEach((f) => { f.bad = true; });
-        problem(ln.start, `${tag} line has ${fields.length} fields; the layout has ${spec.fields_count}`);
+        const earlier = Object.entries(spec.fields_count_earlier || {}).map(([v, n]) => ` (${v}: ${n})`).join("");
+        problem(ln.start, `${tag} line has ${fields.length} fields; the layout has ${spec.fields_count}${earlier}`);
       }
       return seg;
     };
