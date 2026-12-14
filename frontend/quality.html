@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data quality · Open Terrace Analytics</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="app.css">
+  <script defer src="vendor/oidc-client-ts.min.js"></script>
+  <script defer src="js/core.js"></script>
+  <script defer src="js/quality.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
+</head>
+<body data-nav="quality" data-crumb="Data quality">
+<main class="content" x-data="qualityPage">
+  <div class="page-head">
+    <div>
+      <h1>Data quality</h1>
+      <p class="subtitle">What the uploaded customer data should agree on, for the operations team to fix in the
+        workbook. These are warnings: they never stop an upload or a bureau file. Each finding goes away once the
+        corrected workbook is uploaded.</p>
+    </div>
+  </div>
+
+  <div class="panel panel-body muted" x-show="loading">Checking the customer data…</div>
+
+  <template x-for="c in checks" :key="c.code">
+    <div>
+      <div class="panel">
+        <div class="panel-head"><h2 x-text="c.title"></h2>
+          <span class="badge" :class="c.count ? 'b-WARN' : 'b-SUCCEEDED'" x-text="c.count ? c.count + ' to fix' : 'None'"></span></div>
+        <div class="panel-body">
+          <p class="muted" x-text="c.help"></p>
+          <input type="search" placeholder="PAN, name or sanction" x-model="query" x-show="c.count">
+        </div>
+      </div>
+
+      <template x-for="f in shown(c)" :key="f.pan">
+        <div class="panel flush">
+          <div class="panel-head"><h2><span x-text="f.name"></span> <span class="mono muted" x-text="f.pan"></span></h2>
+            <span class="muted" x-text="f.sanctions.length + ' sanctions · ' + f.differences.length + ' field(s) differ'"></span></div>
+          <div class="table-wrap"><table class="dq-table">
+            <thead><tr><th>Sheet</th><th>What</th><th>Field (workbook header)</th>
+              <template x-for="x in f.sanctions" :key="x.sanction_id">
+                <th><a :href="`customer.html?id=${x.sanction_id}`" class="mono" x-text="x.reference"></a>
+                  <div class="hint" x-text="x.upload + (x.uploaded_at ? ' · ' + F.dt(x.uploaded_at) : '')"></div></th>
+              </template></tr></thead>
+            <tbody>
+              <template x-for="(d, n) in f.differences" :key="n">
+                <tr><td x-text="d.sheet"></td><td x-text="d.area"></td><td x-text="d.field"></td>
+                  <template x-for="(x, k) in f.sanctions" :key="x.sanction_id">
+                    <td class="mono" :class="cellClass(f, d, x, k)" x-text="cell(d, x)"></td>
+                  </template></tr>
+              </template>
+            </tbody>
+          </table></div>
+        </div>
+      </template>
+      <div class="panel panel-body muted" x-show="c.count && !shown(c).length">No finding matches.</div>
+    </div>
+  </template>
+</main>
+</body>
+</html>

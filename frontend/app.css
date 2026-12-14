@@ -442,3 +442,6 @@ dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px;
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
 .error { color: var(--bad); }
+
+/* Data quality: a value that differs from the borrower's first sanction */
+.dq-table td.dq-differs { color: var(--warn); background: var(--warn-bg); font-weight: 600; }
