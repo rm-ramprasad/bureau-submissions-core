@@ -349,9 +349,14 @@ def _versions(raw: dict) -> tuple[tuple[str, ...], str | None]:
     return known, active
 
 
-def parse_layout(raw: dict) -> Layout:
+def parse_layout(raw: dict, version: str | None = None) -> Layout:
+    """`version` picks one of versions.known in place of versions.active (the viewer's labels cover every version)."""
     _known("layout", raw, {"layout", "encoding", "header", "group", "record", "trailer", "uses", "versions"})
     versions, active = _versions(raw)
+    if version is not None:
+        if version not in versions:
+            raise LayoutError(f"version {version!r}: not one of versions.known {list(versions)}")
+        active = version
     seg = lambda where, spec, source=None: _segment(where, spec, source, versions, active)  # noqa: E731
     _known("encoding", raw.get("encoding", {}), set(Encoding.__dataclass_fields__))
     encoding = Encoding(**raw.get("encoding", {}))
@@ -382,8 +387,13 @@ def parse_layout(raw: dict) -> Layout:
 
 
 @cache
-def load_layout(path: Path) -> Layout:
-    return parse_layout(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+def load_layout(path: Path, version: str | None = None) -> Layout:
+    return parse_layout(yaml.safe_load(Path(path).read_text(encoding="utf-8")), version)
+
+
+def layout_versions(path: Path) -> tuple[tuple[str, ...], str | None]:
+    """versions.known (oldest first) and versions.active of a layout file; ((), None) when it has no versions:."""
+    return _versions(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
 
 
 @cache

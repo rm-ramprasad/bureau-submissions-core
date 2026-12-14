@@ -873,6 +873,7 @@
   "kind": "delimited",
   "generated_from": "bureau_core/types/commercial/layout.yaml, codes.yaml",
   "layout": "CUCRF-3.10",
+  "versions": {"known": ["pre-3.10", "3.10"], "active": "pre-3.10", "fields_count": {"pre-3.10": {"HD": 6, "BS": 27, "AS": 17, "RS": 39, "CR": 43, "GS": 37, "SS": 7, "CD": 8, "TS": 3}, "3.10": {"HD": 7, "BS": 27, "AS": 17, "RS": 39, "CR": 45, "GS": 38, "SS": 7, "CD": 8, "TS": 4}}},
   "encoding": {
    "delimiter": "|",
    "line_end": "\r\n",
