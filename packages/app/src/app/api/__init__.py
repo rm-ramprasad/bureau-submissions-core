@@ -38,6 +38,7 @@ def create_app(services: ApiServices, identify: IdentityProvider, frontend_dir: 
         findings,
         inputs,
         meta,
+        quality,
         requests,
         rules,
         uploads,
