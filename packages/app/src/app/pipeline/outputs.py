@@ -24,6 +24,7 @@ from app import audit, outputfiles, reconciliation
 from app.adjustments.summary import adjustments_csv
 from app.bureaus import BureauProfile
 from app.enums import RecordOutcome
+from app.pipeline.structure import file_structure, has_structure, sanctions
 from app.render import build_excel
 from app.requests import RequestResult, SubmissionRequest
 from app.validation.tables import record_outcome, validation_finding
@@ -238,17 +239,30 @@ def _rejected(engine, snapshot_id: int) -> int:
 LINKAGE_CHECKED = {"COMMERCIAL"}  # owner 2026-12-10: Commercial first, Consumer later
 
 
-def _linkage(services, tenant, snapshot: Snapshot, submission_type: str, layout_file: Path, named) -> list:
+def _expected(services, tenant, snapshot: Snapshot, submission_type: str) -> dict:
+    """account number -> its sanction as uploaded (sources.linkage), for the types whose file is linkage-checked."""
+    if submission_type.upper() not in LINKAGE_CHECKED:
+        return {}
+    from sources.linkage import expected_rows
+
+    return expected_rows(services.app_engine, tenant.tenant_id, submission_type, snapshot.as_of_date)
+
+
+def _linkage(submission_type: str, layout_file: Path, named, expected: dict) -> list:
     """Every segment of the written file(s) tied to the wrong sanction or borrower (bureau_core linkage.check)."""
     if submission_type.upper() not in LINKAGE_CHECKED:
         return []
     from bureau_core.formats.delimited.layout import load_layout
     from bureau_core.formats.delimited.linkage import check
-    from sources.linkage import expected_rows
 
     layout = load_layout(layout_file)
-    expected = expected_rows(services.app_engine, tenant.tenant_id, submission_type, snapshot.as_of_date)
     return [p for _key, _name, content, _stats in named for p in check(content, layout, expected)]
+
+
+def structure_sheet_of(content: bytes, submission_type: str, sanction_of: dict[str, str]) -> list[list]:
+    from bureau_core.formats.delimited.structure import sheet
+
+    return sheet(file_structure(content, submission_type, sanction_of))
 
 
 def _linkage_sheet(problems: list) -> list[list]:
@@ -299,7 +313,13 @@ def generate_file_with_review(
         if Path(name).name != name:
             raise ValueError(f"File name {name!r} from the bureau profile must not contain a path")
         named.append((key, name, content, stats))
-    linkage_problems = _linkage(services, tenant, snapshot, submission_type, layout_file, named)
+    expected = _expected(services, tenant, snapshot, submission_type)
+    linkage_problems = _linkage(submission_type, layout_file, named, expected)
+    structure_sheet = (  # owner 2026-12-10 ("1a"): the file read back, one row per borrower set, with its checks
+        {"File structure": structure_sheet_of(named[0][2], submission_type, sanctions(expected))}
+        if has_structure(submission_type) and not several
+        else {}
+    )
     summary: list[list] = []
     for _key, name, content, _stats in named:
         summary += ([["", ""]] if summary else []) + _file_summary(content, name, bureau, snapshot, delimiter)
@@ -308,6 +328,7 @@ def generate_file_with_review(
         {
             **({"Linkage problems": _linkage_sheet(linkage_problems)} if linkage_problems else {}),
             "Summary": summary,
+            **structure_sheet,
             "Loans": _loans(engine, snapshot.snapshot_id),
             "Findings": _findings(engine, snapshot.snapshot_id),
             "Exceptions applied": _adjustments(engine, snapshot.snapshot_id),

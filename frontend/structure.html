@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>File structure · Open Terrace Analytics</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="app.css">
+  <script defer src="vendor/oidc-client-ts.min.js"></script>
+  <script defer src="js/core.js"></script>
+  <script defer src="js/structure.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
+</head>
+<body data-nav="files" data-crumb="File structure">
+<main class="content" x-data="structurePage">
+  <div class="page-head">
+    <div>
+      <h1>File structure</h1>
+      <p class="subtitle">The generated Commercial file read back: one row per borrower set (BS, AS, RS, CR, GS, SS)
+        with its segment counts, and the checks that tell you whether anything needs fixing before the file is sent.
+        The sanction comes from the upload. The same table is the File structure sheet of the review Excel.</p>
+    </div>
+  </div>
+
+  <div class="panel panel-body muted" x-show="loading">Reading the file…</div>
+
+  <template x-if="s">
+    <div>
+      <div class="panel">
+        <div class="tudf-facts">
+          <div><span class="muted">File</span><strong class="mono" x-text="s.file_name"></strong></div>
+          <div><span class="muted">As of</span><strong x-text="F.d(s.as_of_date)"></strong></div>
+          <div><span class="muted">Borrower sets</span><strong x-text="F.num(s.totals.sets)"></strong></div>
+          <div><span class="muted">Result</span>
+            <strong :class="s.issue_count ? 'error-text' : 'ok-text'"
+                    x-text="s.issue_count ? s.issue_count + ' issue(s) to look at' : 'OK: no issues found'"></strong></div>
+          <div><span class="muted">Open</span><strong>
+            <a :href="`tudf.html?request=${request}&name=${encodeURIComponent(s.file_name || '')}`">view the file</a></strong></div>
+        </div>
+        <div class="flash error" x-show="s.file_issues.length">
+          <strong>File-level issues</strong>
+          <ul><template x-for="(x, n) in s.file_issues" :key="n"><li x-text="x"></li></template></ul>
+        </div>
+        <div class="flash ok" x-show="!s.issue_count">Every set is in order: one BS and one CR, at least one AS and
+          RS (none needed for credit type 9026), no GS or SS twice, each account once, the same GS and SS on every
+          account of a sanction, the same BS and AS for a borrower in every set, and the trailer's counts agree.</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Totals</h2></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Borrower sets</th><template x-for="t in s.tags" :key="t"><th class="num" x-text="t"></th></template>
+            <template x-for="(v, t) in s.trailer" :key="t"><th class="num" x-text="'Trailer ' + t"></th></template></tr></thead>
+          <tbody><tr><td x-text="F.num(s.totals.sets)"></td>
+            <template x-for="t in s.tags" :key="t"><td class="num" x-text="F.num(s.totals[t])"></td></template>
+            <template x-for="(v, t) in s.trailer" :key="t"><td class="num" :class="String(s.totals[t]) === v.trim() ? '' : 'error-text'" x-text="v"></td></template>
+          </tr></tbody>
+        </table></div>
+      </div>
+
+      <div class="panel flush">
+        <div class="panel-head"><h2>Borrower sets</h2>
+          <span class="row">
+            <label class="muted"><input type="checkbox" x-model="onlyIssues"> only sets with issues</label>
+            <input type="search" placeholder="Account, sanction, name or PAN" x-model="query">
+          </span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th class="num">Set</th><th class="num">Line</th><th>Account</th><th>Sanction</th><th>Borrower</th><th>PAN</th>
+            <template x-for="t in s.tags" :key="t"><th class="num" x-text="t"></th></template><th>Status</th></tr></thead>
+          <template x-for="r in shown()" :key="r.set">
+            <tbody>
+              <tr><td class="num" x-text="r.set"></td><td class="num" x-text="r.line"></td>
+                <td class="mono" x-text="r.account"></td><td class="mono" x-text="r.sanction || '—'"></td>
+                <td x-text="r.borrower"></td><td class="mono" x-text="r.pan"></td>
+                <template x-for="t in s.tags" :key="t"><td class="num" x-text="r.counts[t] || ''"></td></template>
+                <td><span class="badge" :class="r.issues.length ? 'b-FAILED' : 'b-SUCCEEDED'" x-text="r.issues.length ? 'Check' : 'OK'"></span></td></tr>
+              <tr x-show="r.issues.length"><td></td><td :colspan="s.tags.length + 6" class="error-text" x-text="r.issues.join('\n')"></td></tr>
+            </tbody>
+          </template>
+        </table></div>
+        <div class="panel-body muted" x-show="!shown().length">No borrower set matches.</div>
+      </div>
+    </div>
+  </template>
+</main>
+</body>
+</html>

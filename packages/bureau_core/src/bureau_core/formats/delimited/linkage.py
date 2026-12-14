@@ -114,20 +114,20 @@ def positions(segment: Segment, source: str) -> list[int]:
     return [i + 1 for i, f in enumerate(segment.fields) if source in _sources(f)]
 
 
-def _child(layout: Layout, tag: str) -> Segment:
+def child(layout: Layout, tag: str) -> Segment:
     return next(c for s in (layout.group, layout.record) for c in s.children if c.tag == tag)
 
 
-class _Reader:
+class Reader:
     def __init__(self, layout: Layout) -> None:
         self.bs_tag, self.cr_tag = layout.group.tag, layout.record.tag
         self.account = positions(layout.record, "account_number")[0]
         self.bs_pan, self.bs_name = positions(layout.group, "id.PAN"), positions(layout.group, "full_name")
         self.people = {
-            tag: (positions(_child(layout, tag), "pan"), positions(_child(layout, tag), "full_name"))
+            tag: (positions(child(layout, tag), "pan"), positions(child(layout, tag), "full_name"))
             for tag in ("RS", "GS")
         }
-        self.ss_value = positions(_child(layout, "SS"), "security_value")[0]
+        self.ss_value = positions(child(layout, "SS"), "security_value")[0]
 
     @staticmethod
     def _pick(line: Line, at: list[int]) -> str:
@@ -136,6 +136,9 @@ class _Reader:
     def person(self, line: Line) -> Person:
         pan_at, name_at = (self.bs_pan, self.bs_name) if line.tag == self.bs_tag else self.people[line.tag]
         return person(self._pick(line, pan_at), self._pick(line, name_at))
+
+    def name_as_written(self, line: Line) -> str:
+        return self._pick(line, self.bs_name if line.tag == self.bs_tag else self.people[line.tag][1])
 
     def account_of(self, line: Line) -> str:
         return line.fields[self.account] if self.account < len(line.fields) else ""
@@ -151,13 +154,13 @@ def same(found: Person, expected: Person) -> bool:
     return bool(found.name) and bool(expected.name) and expected.name.startswith(found.name)
 
 
-def _show(p: Person) -> str:
+def show(p: Person) -> str:
     return " / ".join(x for x in (p.name, p.pan) if x) or "(blank)"
 
 
 def check(content: bytes, layout: Layout, expected: dict[str, Expected]) -> list[Problem]:
     """Every problem of the written file against the upload: `expected` maps each account number to its sanction."""
-    r = _Reader(layout)
+    r = Reader(layout)
     problems: list[Problem] = []
     for s in read_sets(content, layout):
         bs, crs = s.of(r.bs_tag), s.of(r.cr_tag)
@@ -175,14 +178,14 @@ def check(content: bytes, layout: Layout, expected: dict[str, Expected]) -> list
             continue
         borrower = r.person(bs[0])
         if not same(borrower, exp.borrower):
-            problems.append(Problem(account, bs[0].number, "BS", _show(borrower), _show(exp.borrower),
+            problems.append(Problem(account, bs[0].number, "BS", show(borrower), show(exp.borrower),
                                     f"The borrower is not sanction {exp.sanction}'s borrower"))  # fmt: skip
         for tag, allowed in (("RS", exp.relationships), ("GS", exp.guarantors)):
             for line in s.of(tag):
                 found = r.person(line)
                 if not any(same(found, a) for a in allowed):
-                    problems.append(Problem(account, line.number, tag, _show(found),
-                                            "; ".join(_show(a) for a in allowed) or "(none in the upload)",
+                    problems.append(Problem(account, line.number, tag, show(found),
+                                            "; ".join(show(a) for a in allowed) or "(none in the upload)",
                                             f"This {tag} row is not one of sanction {exp.sanction}'s rows"))  # fmt: skip
         for line in s.of("SS"):
             value = r.value(line)
