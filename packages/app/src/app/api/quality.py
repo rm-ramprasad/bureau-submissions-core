@@ -8,7 +8,7 @@ from flask import jsonify, request
 from app.api.common import bp, fail, svc
 from app.api.customers import _code_labels
 from app.api.uploads import _tenant
-from sources.quality import same_borrower
+from sources.quality import SanctionFinding, duplicate_guarantors, relationship_not_allowed, same_borrower
 
 TYPES = {"COMMERCIAL"}  # owner 2026-12-10: Commercial first, Consumer later
 
@@ -58,18 +58,60 @@ def data_quality():
         }
         for g in groups
     ]
+
+    def per_sanction(code: str, title: str, help_: str, found: list[SanctionFinding]) -> dict:
+        return {
+            "code": code,
+            "kind": "sanction",
+            "title": title,
+            "help": help_,
+            "count": len(found),
+            "findings": [
+                {
+                    "sanction_id": f.sanction.sanction_id,
+                    "reference": f.sanction.reference,
+                    "name": f.sanction.name,
+                    "upload": f.sanction.upload,
+                    "uploaded_at": f.sanction.uploaded_at,
+                    "sheet": f.sheet,
+                    "field": f.field,
+                    "value": f.value,
+                    "detail": f.detail,
+                }
+                for f in found
+            ],
+        }
+
     return jsonify(
         tenant_id=tenant_id,
         submission_type=submission_type,
         checks=[
             {
                 "code": "SAME_BORROWER",
+                "kind": "borrower",
                 "title": "Same borrower (PAN), different details across sanctions",
                 "help": "The PAN identifies the borrower. Its BS details and other IDs should agree on every sanction, "
-                "and so should its addresses of the same address type. Fix the workbook and upload it again; "
-                "branch codes are the sanction's and are not compared.",
+                "and so should its addresses of the same address type. Its related parties (RS) and securities (SS) "
+                "are compared as whole lists: they may rightly differ between sanctions, so check them against the "
+                "sanction letters. Fix the workbook and upload it again; branch codes are the sanction's and are not "
+                "compared.",
                 "count": len(findings),
                 "findings": findings,
-            }
+            },
+            per_sanction(
+                "DUPLICATE_GUARANTOR",
+                "Guarantor listed more than once on a sanction",
+                "The same guarantor (same PAN, or same name when there is no PAN) is on the GS sheet twice for one "
+                "sanction. Nothing is dropped automatically: remove the extra row in the workbook and upload it again.",
+                duplicate_guarantors(s.engine, tenant_id, submission_type),
+            ),
+            per_sanction(
+                "RELATIONSHIP_NOT_ALLOWED",
+                "Relationship type not allowed for the borrower's constitution",
+                "Annexure D part A lists the relationship types each legal constitution may have (for example a "
+                "proprietorship: Proprietor, Karta or Holding company). The bureau rejects the borrower's record "
+                "otherwise. Correct the RS relationship or the constitution in the workbook.",
+                relationship_not_allowed(s.engine, tenant_id, submission_type),
+            ),
         ],
     )

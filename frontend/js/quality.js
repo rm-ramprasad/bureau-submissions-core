@@ -1,5 +1,6 @@
 // Data quality (owner 2026-12-14): the upload's findings (GET /data-quality), warnings for the operations team.
-// Same borrower: one card per PAN, a column per sanction, a row per field that differs.
+// Same borrower ("borrower" checks): one card per PAN, a column per sanction, a row per field that differs.
+// Per-sanction checks ("sanction"): one table row per finding.
 document.addEventListener("alpine:init", () => {
   Alpine.data("qualityPage", () => ({
     checks: [],
@@ -16,7 +17,9 @@ document.addEventListener("alpine:init", () => {
 
     shown(c) {
       const q = this.query.trim().toUpperCase();
-      return c.findings.filter((f) => !q || [f.pan, f.name, ...f.sanctions.map((x) => x.reference)]
+      const keys = (f) => c.kind === "sanction" ? [f.name, f.reference, f.value]
+        : [f.pan, f.name, ...f.sanctions.map((x) => x.reference)];
+      return c.findings.filter((f) => !q || keys(f)
         .some((v) => String(v || "").toUpperCase().includes(q)));
     },
     has(d, x) { return Object.prototype.hasOwnProperty.call(d.values, String(x.sanction_id)); },

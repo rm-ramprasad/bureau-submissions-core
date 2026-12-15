@@ -35,7 +35,21 @@
         </div>
       </div>
 
-      <template x-for="f in shown(c)" :key="f.pan">
+      <div class="panel flush" x-show="c.kind === 'sanction' && shown(c).length">
+        <div class="table-wrap"><table class="dq-table">
+          <thead><tr><th>Sanction</th><th>Borrower</th><th>Sheet</th><th>Value</th><th>What to fix</th></tr></thead>
+          <tbody>
+            <template x-for="(f, n) in c.kind === 'sanction' ? shown(c) : []" :key="n">
+              <tr><td><a :href="`customer.html?id=${f.sanction_id}`" class="mono" x-text="f.reference"></a>
+                  <div class="hint" x-text="f.upload + (f.uploaded_at ? ' · ' + F.dt(f.uploaded_at) : '')"></div></td>
+                <td x-text="f.name"></td><td x-text="f.sheet"></td><td class="mono" x-text="f.value"></td>
+                <td x-text="f.detail"></td></tr>
+            </template>
+          </tbody>
+        </table></div>
+      </div>
+
+      <template x-for="f in c.kind === 'borrower' ? shown(c) : []" :key="f.pan">
         <div class="panel flush">
           <div class="panel-head"><h2><span x-text="f.name"></span> <span class="mono muted" x-text="f.pan"></span></h2>
             <span class="muted" x-text="f.sanctions.length + ' sanctions · ' + f.differences.length + ' field(s) differ'"></span></div>

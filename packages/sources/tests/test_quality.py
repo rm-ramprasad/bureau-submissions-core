@@ -2,12 +2,20 @@
 only; the PAN identifies the borrower; addresses are compared within one address type."""
 
 from datetime import date, datetime
+from decimal import Decimal
 
-from sqlalchemy import insert
+from sqlalchemy import insert, select
 
-from canonical.master.tables import dm_sanction, dm_sanction_address, dm_sanction_identifier
+from canonical.master.tables import (
+    dm_sanction,
+    dm_sanction_address,
+    dm_sanction_guarantor,
+    dm_sanction_identifier,
+    dm_sanction_relationship,
+    dm_sanction_security,
+)
 from canonical.staging.tables import input_load
-from sources.quality import same_borrower
+from sources.quality import duplicate_guarantors, relationship_not_allowed, same_borrower
 
 NOW = datetime(2026, 12, 1, 10, 0)
 
@@ -86,3 +94,70 @@ def test_other_ids_are_compared_by_type(engine):
 def test_a_type_without_a_customer_page_has_no_findings(engine):
     setup(engine)
     assert same_borrower(engine, "nbfc_001", "NO_SUCH_TYPE") == []
+
+
+def related(conn, sid, seq, name, pan, rel):
+    conn.execute(insert(dm_sanction_relationship).values(
+        sanction_id=sid, sanction_ref_key=f"K{sid}", seq=seq, full_name=name, pan=pan, relationship_type=rel, load_id=1,
+    ))  # fmt: skip
+
+
+def security(conn, sid, seq, kind, value):
+    conn.execute(insert(dm_sanction_security).values(
+        sanction_id=sid, sanction_ref_key=f"K{sid}", seq=seq, security_type=kind, security_value=value, load_id=1,
+    ))  # fmt: skip
+
+
+def guarantor(conn, sid, seq, name, pan):
+    conn.execute(insert(dm_sanction_guarantor).values(
+        sanction_id=sid, sanction_ref_key=f"K{sid}", seq=seq, full_name=name, pan=pan, load_id=1,
+    ))  # fmt: skip
+
+
+def test_rs_and_ss_lists_are_compared_across_one_borrowers_sanctions(engine):
+    """U3: RS people and SS amounts swapped between two sanctions of one borrower; sheet order does not matter."""
+    setup(engine)
+    with engine.begin() as conn:
+        related(conn, 3, 1, "SHIV KUMAR AGARWAL", "ABCPA1234A", "PARTNER")
+        related(conn, 4, 1, "RAJESH MISHRA", "ABCPM1234B", "PARTNER")
+        security(conn, 3, 1, "LAND", Decimal("11000000"))
+        security(conn, 3, 2, "VEHICLE", Decimal("500000"))
+        security(conn, 4, 1, "VEHICLE", Decimal("500000"))  # same rows, other order: no difference
+        security(conn, 4, 2, "LAND", Decimal("11000000"))
+    groups = {g.pan: g for g in same_borrower(engine, "nbfc_001", "COMMERCIAL")}
+    (rs,) = groups["AADCA1219K"].differences
+    assert (rs.sheet, rs.area) == ("RS", "Related parties")
+    assert rs.values == {3: "SHIV KUMAR AGARWAL · ABCPA1234A · PARTNER", 4: "RAJESH MISHRA · ABCPM1234B · PARTNER"}
+
+
+def test_a_guarantor_twice_on_one_sanction_is_flagged_never_dropped(engine):
+    setup(engine)
+    with engine.begin() as conn:
+        guarantor(conn, 1, 1, "R KUMAR", "ABCPK1234C")
+        guarantor(conn, 1, 2, "RAMESH KUMAR", "abcpk 1234c")  # same PAN, other spelling
+        guarantor(conn, 1, 3, "LATHA", None)
+        guarantor(conn, 1, 4, "LATHA", None)  # no PAN: same name
+        guarantor(conn, 2, 1, "R KUMAR", "ABCPK1234C")  # on another sanction: fine
+        guarantor(conn, 5, 1, "X", "ABCPX1234D")  # inactive sanction: not counted
+        guarantor(conn, 5, 2, "X", "ABCPX1234D")
+    found = duplicate_guarantors(engine, "nbfc_001", "COMMERCIAL")
+    assert [(f.sanction.reference, f.sheet, f.value) for f in found] == [
+        ("145/2023-24", "GS", "LATHA"), ("145/2023-24", "GS", "R KUMAR / RAMESH KUMAR ABCPK1234C"),
+    ]  # fmt: skip
+    with engine.connect() as conn:  # nothing removed
+        assert len(conn.execute(select(dm_sanction_guarantor)).all()) == 7
+
+
+def test_relationship_not_allowed_for_the_constitution(engine):
+    """U1: a proprietorship with an "Other Director" RS is rejected by the bureau (Annexure D part A)."""
+    setup(engine)
+    with engine.begin() as conn:
+        sanction(conn, 10, "E023/2026-27", "AAAPS1234E", full_name="SANJAY SALES CORPORATION",
+                 legal_constitution="PROPRIETORSHIP")  # fmt: skip
+        related(conn, 10, 1, "SANJAY", "AAAPS1234E", "OTHER_DIRECTOR")
+        related(conn, 10, 2, "SANJAY", "AAAPS1234E", "PROPRIETOR")
+        related(conn, 1, 1, "A DIRECTOR", None, "OTHER_DIRECTOR")  # "11": no list for it, not checked
+    (f,) = relationship_not_allowed(engine, "nbfc_001", "COMMERCIAL")
+    assert (f.sanction.reference, f.sheet, f.value) == ("E023/2026-27", "RS", "SANJAY: OTHER_DIRECTOR")
+    assert "PROPRIETOR" in f.detail
+    assert relationship_not_allowed(engine, "nbfc_001", "NO_SUCH_TYPE") == []
