@@ -34,5 +34,17 @@ def file_structure(content: bytes, submission_type: str, sanction_of: dict[str, 
     return structure(content, layout, sanction_of, relationship_optional(submission_type))
 
 
+def quality_note(engine: Any, tenant_id: str, submission_type: str, st: Structure) -> str:
+    """The Data quality page's same-borrower findings for the borrowers in this file, in words ("" when none)."""
+    from sources.quality import same_borrower
+
+    pans = {r.pan for r in st.rows if r.pan}
+    count = sum(1 for g in same_borrower(engine, tenant_id, submission_type) if g.pan in pans)
+    if not count:
+        return ""
+    return (f"{count} borrower(s) in this file have different details on different sanctions (same PAN): "
+            "fix them in the workbook; see the Data quality page.")  # fmt: skip
+
+
 def sanctions(expected: dict[str, Any]) -> dict[str, str]:
     return {account: exp.sanction for account, exp in expected.items()}

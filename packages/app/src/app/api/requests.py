@@ -356,7 +356,7 @@ def reconciliation_of(request_id: int):
 def structure_of(request_id: int):
     """A generated Commercial file's structure (owner 2026-12-10, "1a"): the stored file read back, one row per
     borrower set with its checks, as the review Excel's File structure sheet. Opened from Summary, next to view."""
-    from app.pipeline.structure import file_structure, has_structure, sanctions
+    from app.pipeline.structure import file_structure, has_structure, quality_note, sanctions
     from bureau_core.formats.delimited.structure import as_json
     from sources.linkage import expected_rows
 
@@ -380,7 +380,10 @@ def structure_of(request_id: int):
         s.engine, current_user(), "FILE_VIEWED", tenant_id=req.tenant_id, target=request_id, kind="structure",
         file=req.output_file_name, location=req.output_file_path,
     )  # fmt: skip
-    return jsonify(file_name=req.output_file_name, as_of_date=req.as_of_date.isoformat(), **as_json(st))
+    note = quality_note(s.engine, req.tenant_id, str(req.submission_type), st)
+    return jsonify(
+        file_name=req.output_file_name, as_of_date=req.as_of_date.isoformat(), data_quality=note, **as_json(st)
+    )
 
 
 @bp.get("/requests/<int:request_id>/<kind>")

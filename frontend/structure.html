@@ -37,13 +37,16 @@
           <div><span class="muted">Open</span><strong>
             <a :href="`tudf.html?request=${request}&name=${encodeURIComponent(s.file_name || '')}`">view the file</a></strong></div>
         </div>
+        <div class="flash warn" x-show="s.data_quality">
+          <span x-text="s.data_quality"></span> <a href="quality.html">Open Data quality</a>
+        </div>
         <div class="flash error" x-show="s.file_issues.length">
           <strong>File-level issues</strong>
           <ul><template x-for="(x, n) in s.file_issues" :key="n"><li x-text="x"></li></template></ul>
         </div>
         <div class="flash ok" x-show="!s.issue_count">Every set is in order: one BS and one CR, at least one AS and
           RS (none needed for credit type 9026), no GS or SS twice, each account once, the same GS and SS on every
-          account of a sanction, the same BS and AS for a borrower in every set, and the trailer's counts agree.</div>
+          account of a sanction, and the trailer's counts agree.</div>
       </div>
 
       <div class="panel">
@@ -74,7 +77,32 @@
                 <td x-text="r.borrower"></td><td class="mono" x-text="r.pan"></td>
                 <template x-for="t in s.tags" :key="t"><td class="num" x-text="r.counts[t] || ''"></td></template>
                 <td><span class="badge" :class="r.issues.length ? 'b-FAILED' : 'b-SUCCEEDED'" x-text="r.issues.length ? 'Check' : 'OK'"></span></td></tr>
-              <tr x-show="r.issues.length"><td></td><td :colspan="s.tags.length + 6" class="error-text" x-text="r.issues.join('\n')"></td></tr>
+              <tr x-show="r.issues.length"><td></td><td :colspan="s.tags.length + 6">
+                <template x-for="(issue, n) in r.issues" :key="n">
+                  <div class="diff-issue">
+                    <span class="error-text" x-text="issue"></span>
+                    <template x-if="diffOf(r, issue)">
+                      <span> · <a href="#" @click.prevent="toggle(r.set, n)" x-text="isOpen(r.set, n) ? 'Hide' : 'Show what differs'"></a></span>
+                    </template>
+                    <template x-if="diffOf(r, issue) && isOpen(r.set, n)">
+                      <table class="diff-table">
+                        <thead><tr><th>Field</th>
+                          <th x-text="'Set ' + diffOf(r, issue).other_set + ' · ' + diffOf(r, issue).other_account"></th>
+                          <th x-text="'This set · ' + r.account"></th></tr></thead>
+                        <template x-for="(ln, k) in diffOf(r, issue).lines" :key="k">
+                          <tbody>
+                            <tr class="diff-line"><td colspan="3" x-text="lineTitle(diffOf(r, issue), ln)"></td></tr>
+                            <template x-for="f in ln.fields" :key="f.field">
+                              <tr><td><span class="mono" x-text="f.field"></span> <span x-text="fieldName(diffOf(r, issue).segment, f.field)"></span></td>
+                                <td class="mono" :class="{ 'diff-old': f.other !== f.this }" x-text="f.other === '' ? '(blank)' : f.other"></td>
+                                <td class="mono" :class="{ 'diff-new': f.other !== f.this }" x-text="f.this === '' ? '(blank)' : f.this"></td></tr>
+                            </template>
+                          </tbody>
+                        </template>
+                      </table>
+                    </template>
+                  </div>
+                </template></td></tr>
             </tbody>
           </template>
         </table></div>

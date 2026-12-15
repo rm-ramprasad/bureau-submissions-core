@@ -116,11 +116,27 @@ def test_accounts_of_one_sanction_must_carry_the_same_guarantors_and_securities(
     assert found == ["SS differs from account A1 (set 1) of the same sanction S/1"]
 
 
-def test_one_borrower_carries_the_same_bs_and_as_in_every_set_but_the_branch_may_differ():
-    assert issues(file(borrower_set(), borrower_set("A2", branch="BR2"))) == []
-    other = borrower_set("A2")
+def test_one_borrower_with_other_details_on_another_sanction_is_not_an_output_issue():
+    """Owner 2026-12-14: that is the upload's to fix, on the Data quality page; the file only mirrors it."""
+    other = borrower_set("A2", branch="BR2")
     other["BS"] = [line(LAYOUT.group, id__PAN="AAACB1111B", full_name="BORROWER 1")]
     other["AS"] = [line(CHILD["AS"], address_category="04")]
-    found = issues(file(borrower_set(), other))
-    assert any(x.startswith("BS differs from set 1 (same PAN AAACB1111B) in field(s)") for x in found)
-    assert "AS lines differ from set 1 (same PAN AAACB1111B)" in found
+    assert issues(file(borrower_set(), other), {"A1": "S/1", "A2": "S/2"}) == []
+
+
+def test_a_difference_names_each_field_with_both_values():
+    """Owner 2026-12-14: the user sees what differs, value by value, not only that something does."""
+    other = borrower_set("A2")
+    other["GS"] = [line(CHILD["GS"], pan="ABCPG1111G", full_name="GUARANTOR 1")]
+    other["SS"] = [line(CHILD["SS"], security_value="500000"), line(CHILD["SS"], security_value="900000")]
+    st = structure(file(borrower_set(), other), LAYOUT, {"A1": "S/1", "A2": "S/1"}, OPTIONAL)
+    name_at = positions(CHILD["GS"], "full_name")[0] + 1
+    value_at = positions(CHILD["SS"], "security_value")[0] + 1
+    gs, ss = as_json(st)["rows"][1]["differences"]
+    assert (gs["segment"], gs["other_set"], gs["other_account"]) == ("GS", 1, "A1")
+    (gs_line,) = gs["lines"]
+    assert gs_line["fields"] == [{"field": name_at, "other": "GUARANTOR ONE", "this": "GUARANTOR 1"}]
+    (extra,) = ss["lines"]  # the equal security is set aside; the second has no counterpart
+    assert extra["other_line"] == 0 and extra["fields"] == [{"field": value_at, "other": "", "this": "900000"}]
+    what = next(r for r in sheet(st) if r and r[0] == 2)[-1]
+    assert f"field {name_at}: 'GUARANTOR ONE' (set 1) -> 'GUARANTOR 1'" in what and "has no match in set 1" in what

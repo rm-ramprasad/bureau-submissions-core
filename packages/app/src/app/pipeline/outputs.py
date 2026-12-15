@@ -24,7 +24,7 @@ from app import audit, outputfiles, reconciliation
 from app.adjustments.summary import adjustments_csv
 from app.bureaus import BureauProfile
 from app.enums import RecordOutcome
-from app.pipeline.structure import file_structure, has_structure, sanctions
+from app.pipeline.structure import file_structure, has_structure, quality_note, sanctions
 from app.render import build_excel
 from app.requests import RequestResult, SubmissionRequest
 from app.validation.tables import record_outcome, validation_finding
@@ -259,10 +259,12 @@ def _linkage(submission_type: str, layout_file: Path, named, expected: dict) -> 
     return [p for _key, _name, content, _stats in named for p in check(content, layout, expected)]
 
 
-def structure_sheet_of(content: bytes, submission_type: str, sanction_of: dict[str, str]) -> list[list]:
+def structure_sheet_of(content: bytes, submission_type: str, sanction_of: dict[str, str], note=None) -> list[list]:
+    """`note(st)`: the Data quality line for this file's borrowers (needs the customer tables)."""
     from bureau_core.formats.delimited.structure import sheet
 
-    return sheet(file_structure(content, submission_type, sanction_of))
+    st = file_structure(content, submission_type, sanction_of)
+    return sheet(st, note(st) if note else "")
 
 
 def _linkage_sheet(problems: list) -> list[list]:
@@ -316,7 +318,14 @@ def generate_file_with_review(
     expected = _expected(services, tenant, snapshot, submission_type)
     linkage_problems = _linkage(submission_type, layout_file, named, expected)
     structure_sheet = (  # owner 2026-12-10 ("1a"): the file read back, one row per borrower set, with its checks
-        {"File structure": structure_sheet_of(named[0][2], submission_type, sanctions(expected))}
+        {
+            "File structure": structure_sheet_of(
+                named[0][2],
+                submission_type,
+                sanctions(expected),
+                (lambda st: quality_note(engine, tenant.tenant_id, submission_type, st)) if expected else None,
+            )
+        }
         if has_structure(submission_type) and not several
         else {}
     )
