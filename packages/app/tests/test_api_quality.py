@@ -27,8 +27,11 @@ def test_the_page_lists_one_pan_with_differing_details_and_names_the_codes(engin
         _sanction(conn, 2, "216/2024-25", "PROPRIETORSHIP")
     status, data = make_api().get("/data-quality", tenant_id="nbfc_001", type="COMMERCIAL")
     assert status == 200, data
-    (check,) = data["checks"]
-    assert (check["code"], check["count"]) == ("SAME_BORROWER", 1)
+    check, dup, rel = data["checks"]
+    assert (check["code"], check["kind"], check["count"]) == ("SAME_BORROWER", "borrower", 1)
+    assert [(c["code"], c["kind"], c["count"]) for c in (dup, rel)] == [
+        ("DUPLICATE_GUARANTOR", "sanction", 0), ("RELATIONSHIP_NOT_ALLOWED", "sanction", 0),
+    ]  # fmt: skip
     (finding,) = check["findings"]
     assert finding["pan"] == "AAYCS1713M"
     assert [x["reference"] for x in finding["sanctions"]] == ["145/2023-24", "216/2024-25"]
