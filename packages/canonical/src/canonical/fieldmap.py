@@ -283,3 +283,15 @@ def value(c: MappedColumn, row: dict[str, Any], codes: Codes) -> Any:
     if c.how == "clean_text":
         return _trim(str(raw).replace("\r", "").replace("\n", " ").replace(",", "")) if raw is not None else None
     raise ValueError(c.how)
+
+
+def same(want: Any, stored: Any) -> bool:
+    """The kept value equals the stored one. Numbers compare as numbers at the stored column's precision (a
+    percentage read with 4 places is kept in a 2-place column: 12.5000 = 12.50); everything else as text."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    if isinstance(want, Decimal) and isinstance(stored, Decimal):
+        return want.quantize(stored, rounding=ROUND_HALF_UP) == stored
+    if isinstance(want, int | Decimal) and isinstance(stored, int | Decimal):
+        return Decimal(want) == Decimal(stored)
+    return (None if want is None else str(want)) == (None if stored is None else str(stored))

@@ -133,3 +133,20 @@ def test_codes_are_read_as_the_reference_views_read_them(engine):
     assert codes.labels and codes.codes
     (_lst, label), code = next(iter(codes.labels.items()))
     assert label == label.upper() and code
+
+
+@pytest.mark.parametrize(("want", "stored", "equal"), [
+    (Decimal("12.5000"), Decimal("12.50"), True),    # read with 4 places, kept with 2 (Percentage of Control)
+    (Decimal("12.3450"), Decimal("12.35"), True),    # rounded as the column rounds
+    (Decimal("12.3450"), Decimal("12.34"), False),
+    (7, Decimal("7"), True),
+    (date(2021, 3, 15), date(2021, 3, 15), True),
+    ("ASHA", "ASHA", True),
+    ("ASHA", "RAVI", False),
+    (None, None, True),
+    ("ASHA", None, False),
+])  # fmt: skip
+def test_kept_and_stored_values_compare_as_the_column_keeps_them(want, stored, equal):
+    from canonical.fieldmap import same
+
+    assert same(want, stored) is equal

@@ -18,7 +18,7 @@ from sqlalchemy import Engine, and_, select
 from src_helpers import workbook
 
 from canonical.db import make_engine
-from canonical.fieldmap import Codes, MappedColumn, SheetMap, Target, load_fieldmap, value
+from canonical.fieldmap import Codes, MappedColumn, SheetMap, Target, load_fieldmap, same, value
 from canonical.master.apply import apply_upload
 from canonical.master.tables import HOLDER_LISTS, SANCTION_LISTS, dm_sanction, dm_sanction_account
 from canonical.testing import TENANT
@@ -101,7 +101,7 @@ def _check(db: Engine, kind: str, sheets: dict[str, list[dict]], ref: str, accou
             for c in s.kept:
                 assert c.target is not None
                 want, got = value(c, row, codes), _stored(conn, sid, c.target, account)
-                if str(want) != str(got):
+                if not same(want, got):
                     wrong.append(f"{s.sheet} {c.header!r} -> {c.target}: expected {want!r}, stored {got!r}")
     assert not wrong, "\n".join(wrong)
 
