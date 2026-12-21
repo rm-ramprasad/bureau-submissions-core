@@ -610,9 +610,34 @@ def test_a_commercial_preview_runs_the_data_quality_checks_on_the_upload(engine,
     new = SanctionIn("500/2025-26", PersonIn("ENTITY", {"full_name": "ORANGE RETAIL"}),
                      guarantors=[{"related_key": "GS-1", "full_name": "Ravi", "pan": "ABCPR1234F"},
                                  {"related_key": "GS-2", "full_name": "Ravi K", "pan": "ABCPR1234F"}])  # fmt: skip
-    monkeypatch.setattr(master_load, "master_inputs", lambda engine, kind, load_id: ([new], []))
+    monkeypatch.setattr(master_load, "master_inputs", lambda *_a: ([new], []))
     row = SimpleNamespace(tenant_id="nbfc_001", submission_type="COMMERCIAL", load_id=1)
     out = preview_upload(engine, row)
     assert out["counts"]["sanctions_added"] == 1
     (dup,) = out["findings"].duplicate_guarantors
     assert dup.sanction.reference == "500/2025-26"
+
+
+def test_a_key_problem_holds_back_only_that_account_and_says_what_to_fix(api, engine):
+    """Linkage step 2 (owner 2026-12-21): an account number typed as a number holds back that account only; the rest
+    is saved and the details page lists the held one with the fix."""
+    from app.configstore import settings as S
+    from canonical.master.tables import dm_sanction
+
+    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
+    data = workbook("CONSUMER", {"Consumer": [VALID, {**VALID, "curr_new_account_no": 110710000099}]})
+    status, out = upload_page(api, data)
+    assert status == 202 and out["upload"]["stage"] == "WAITING", out  # a HOLD is not a blocking problem
+    load_id = out["upload"]["load_id"]
+    _, preview = api.get(f"/uploads/{load_id}/preview", tenant_id="nbfc_001")
+    assert preview["preview"]["counts"]["sanctions_added"] > 0  # the rest (test views: the golden accounts)
+    assert [i["code"] for i in preview["preview"]["items"]] == ["KEY_NOT_TEXT"]
+    _, done = confirm(api, load_id)
+    assert "1 held back for a key problem" in done["upload"]["apply_summary"]
+    with engine.connect() as conn:
+        saved = set(conn.execute(select(dm_sanction.c.sanction_reference_number)).scalars())
+    assert saved and "110710000099" not in saved
+    _, one = api.get(f"/uploads/{load_id}", tenant_id="nbfc_001", details=1)
+    (item,) = one["upload"]["save_items"]
+    assert (item["code"], item["account_number"]) == ("KEY_NOT_TEXT", "110710000099")
+    assert "format the column as Text" in item["message"]

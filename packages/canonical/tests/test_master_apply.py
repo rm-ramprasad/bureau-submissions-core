@@ -205,14 +205,18 @@ def test_clearing_many_values_warns(eng) -> None:
     assert r.cleared == 30 and "clears 30" in r.warnings[0]
 
 
-def test_the_same_sanction_written_differently_is_one_sanction(eng) -> None:
-    """F012/2025-26 and F012-2025-26 are one sanction: the key keeps letters and digits only."""
+def test_the_same_sanction_written_differently_is_held_never_merged(eng) -> None:
+    """Owner 2026-12-21 (linkage step 2, rule A): the key keeps letters and digits only, so f012-2025 26 would be
+    F012/2025-26; written otherwise than saved, it is not saved. Spaces at the ends and case do not count."""
     apply_upload(eng, T, 1, [_acme("F012/2025-26")], [_acc("A1", "F012/2025-26")], now=NOW)
     r = apply_upload(eng, T, 2, [_acme("f012-2025 26")], [_acc("A2", "F012.2025.26")], now=NOW)
-    assert (r.sanctions_added, r.accounts_added) == (0, 1) and _count(eng, dm_sanction) == 1
+    assert (r.sanctions_added, r.sanctions_updated, r.accounts_added) == (0, 0, 0)
+    assert [i["code"] for i in r.items] == ["REF_SPELLING"]
     (s,) = _all(eng, dm_sanction)
-    assert (s.sanction_ref_key, s.sanction_reference_number) == ("F012202526", "f012-2025 26")  # newest as written
-    assert {a.sanction_id for a in _all(eng, dm_sanction_account)} == {s.sanction_id}
+    assert s.sanction_reference_number == "F012/2025-26"  # kept as saved
+    assert [a.account_number for a in _all(eng, dm_sanction_account)] == ["A1"]
+    same = apply_upload(eng, T, 3, [_acme(" f012/2025-26 ")], [_acc("A3", "F012/2025-26")], now=NOW)
+    assert not same.items and same.accounts_added == 1
 
 
 def test_dates_survive(eng) -> None:

@@ -272,8 +272,9 @@ def load_upload(
 ) -> ApplyResult:
     """Apply one upload to the tenant's customer tables through its source views (one transaction). No date needed
     (as_of_date only for a client without the static account view)."""
-    sanctions, accounts = master_inputs(source_engine, submission_type, load_id, as_of_date)
-    return apply_upload(app_engine, tenant_id, load_id, sanctions, accounts)
+    sanctions, accounts, items = gated_inputs(source_engine, submission_type, load_id, as_of_date)
+    res = apply_upload(app_engine, tenant_id, load_id, sanctions, accounts)
+    return with_held(res, items)
 
 
 def preview_load(
@@ -285,5 +286,23 @@ def preview_load(
     load_id: int,
 ) -> ApplyResult:
     """What load_upload would save, without saving anything (result.preview lists every change)."""
-    sanctions, accounts = master_inputs(source_engine, submission_type, load_id, as_of_date)
-    return preview_upload(app_engine, tenant_id, load_id, sanctions, accounts)
+    sanctions, accounts, items = gated_inputs(source_engine, submission_type, load_id, as_of_date)
+    return with_held(preview_upload(app_engine, tenant_id, load_id, sanctions, accounts), items)
+
+
+def gated_inputs(
+    source_engine: Engine, submission_type: str, load_id: int, as_of_date: date | None = None
+) -> tuple[list[SanctionIn], list[AccountIn], list[dict[str, Any]]]:
+    """master_inputs without the sanctions the key gate holds back (sources.keygate), and the items saying why."""
+    from sources.keygate import held, hold_back
+
+    gate = held(source_engine, submission_type, load_id)
+    sanctions, accounts = hold_back(gate, *master_inputs(source_engine, submission_type, load_id, as_of_date))
+    return sanctions, accounts, gate.items
+
+
+def with_held(res: ApplyResult, items: list[dict[str, Any]]) -> ApplyResult:
+    if items:
+        res.items[:0] = items
+        res.warnings.insert(0, f"{len(items)} row(s) with a key problem: their sanction is not saved (see Not saved)")
+    return res
