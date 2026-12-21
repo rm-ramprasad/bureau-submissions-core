@@ -453,3 +453,6 @@ dl.facts dd { margin: 0; }
 .diff-line td { background: var(--bg-soft, #f5f6fa); font-weight: 600; }
 .diff-old { color: var(--bad); background: var(--bad-bg); }
 .diff-new { color: var(--ok); background: var(--ok-bg); }
+.dq-preview + .dq-preview { margin-top: 18px; }
+.dq-preview h3 { margin: 0 0 4px; font-size: 14px; }
+.dq-preview caption { text-align: left; padding: 6px 0; font-weight: 600; }

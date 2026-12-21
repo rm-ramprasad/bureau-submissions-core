@@ -169,12 +169,21 @@ def _plain(v: Any) -> Any:
     return str(v)
 
 
+QUALITY_TYPES = {"COMMERCIAL"}  # as the Data quality page (owner 2026-12-10: Commercial first)
+
+
 def preview_upload(engine: Engine, row: Any) -> dict[str, Any]:
     """What saving one loaded upload (its staging rows) in the customer tables would change, compared with them now.
     Nothing is saved. Raises UploadConflict when the upload cannot be saved at all (the reason in plain words)."""
-    from sources.master_load import preview_load
+    from canonical.master.apply import preview_upload as preview_changes
+    from sources.master_load import master_inputs
+    from sources.quality import upload_findings
 
-    res = preview_load(engine, engine, row.tenant_id, row.submission_type, None, row.load_id)
+    sanctions, accounts = master_inputs(engine, row.submission_type, row.load_id)
+    res = preview_changes(engine, row.tenant_id, row.load_id, sanctions, accounts)
+    findings = None
+    if str(row.submission_type).upper() in QUALITY_TYPES:  # the Data quality page's checks, on this upload
+        findings = upload_findings(engine, row.tenant_id, row.submission_type, row.load_id, sanctions, accounts)
     changes = [{"kind": c.kind, "entity": c.entity, "key": c.key, "field": c.field, "old": _plain(c.old),
                 "new": _plain(c.new)} for c in res.preview[:PREVIEW_ROWS]]  # fmt: skip
     return {
@@ -192,6 +201,7 @@ def preview_upload(engine: Engine, row: Any) -> dict[str, Any]:
         "changes_total": len(res.preview),
         "warnings": res.warnings,
         "items": res.items,
+        "findings": findings,  # sources.quality.UploadFindings (the API shows them); None: no checks for the type
     }
 
 

@@ -17,15 +17,18 @@ allow for the borrower's legal constitution (U1: a proprietorship with an "Other
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Engine, and_, select, true
+from sqlalchemy import Connection, Engine, and_, select, true
 
 from bureau_core.types import type_definitions
 from canonical.customer_page import Field, PageLayout, load_layout
+from canonical.master.apply import AccountIn, SanctionIn, apply_on, ref_key
 from canonical.master.tables import (
     dm_sanction,
     dm_sanction_address,
@@ -65,6 +68,16 @@ class SameBorrower:
     name: str
     sanctions: list[SanctionRef]
     differences: list[Difference] = field(default_factory=list)
+
+
+@contextmanager
+def _connect(bind: Engine | Connection) -> Iterator[Connection]:
+    """A connection: the one given (e.g. inside an upload's trial save), or a new one from the engine."""
+    if isinstance(bind, Connection):
+        yield bind
+    else:
+        with bind.connect() as conn:
+            yield conn
 
 
 def _text(value: Any) -> str:
@@ -112,7 +125,7 @@ def _related_lists(conn, ids: list[int]) -> dict[str, dict[int, str]]:
     return {sheet: {sid: "; ".join(sorted(v)) for sid, v in by.items()} for sheet, by in lists.items()}
 
 
-def same_borrower(engine: Engine, tenant_id: str, submission_type: str) -> list[SameBorrower]:
+def same_borrower(bind: Engine | Connection, tenant_id: str, submission_type: str) -> list[SameBorrower]:
     """Every PAN that is the borrower of two or more active sanctions with details that do not agree."""
     selection = SELECTION.get(str(submission_type).upper())
     page = load_layout(str(submission_type).upper())
@@ -121,7 +134,7 @@ def same_borrower(engine: Engine, tenant_id: str, submission_type: str) -> list[
     s, i, a, load = dm_sanction, dm_sanction_identifier, dm_sanction_address, input_load
     bs, as_ = _tab(page, "BS"), _tab(page, "AS")
     fields: tuple[Field, ...] = tuple(f for f in (bs.fields if bs else ()) if f.name not in NOT_THE_BORROWERS)
-    with engine.connect() as conn:
+    with _connect(bind) as conn:
         rows = conn.execute(
             select(s, i.c.id_number.label("pan"), load.c.file_name, load.c.loaded_at)
             .select_from(
@@ -229,13 +242,13 @@ def _order(findings: list[SanctionFinding]) -> list[SanctionFinding]:
     return sorted(findings, key=lambda f: (f.sanction.reference, f.field, f.value))
 
 
-def duplicate_guarantors(engine: Engine, tenant_id: str, submission_type: str) -> list[SanctionFinding]:
+def duplicate_guarantors(bind: Engine | Connection, tenant_id: str, submission_type: str) -> list[SanctionFinding]:
     """GS rows of one sanction for the same guarantor: same PAN, or same name when neither has a PAN."""
     selection = SELECTION.get(str(submission_type).upper())
     if selection is None:
         return []
     g = dm_sanction_guarantor
-    with engine.connect() as conn:
+    with _connect(bind) as conn:
         rows = conn.execute(
             select(g.c.sanction_id, g.c.seq, g.c.full_name, g.c.pan)
             .where(g.c.sanction_id.in_(_active_ids(conn, tenant_id, selection.borrower_kind)))
@@ -260,7 +273,7 @@ def duplicate_guarantors(engine: Engine, tenant_id: str, submission_type: str) -
     return _order(out)
 
 
-def relationship_not_allowed(engine: Engine, tenant_id: str, submission_type: str) -> list[SanctionFinding]:
+def relationship_not_allowed(bind: Engine | Connection, tenant_id: str, submission_type: str) -> list[SanctionFinding]:
     """RS relationship types Annexure D part A does not allow for the borrower's legal constitution."""
     name = str(submission_type).upper()
     selection = SELECTION.get(name)
@@ -268,7 +281,7 @@ def relationship_not_allowed(engine: Engine, tenant_id: str, submission_type: st
     if selection is None or definition is None:
         return []
     r = dm_sanction_relationship
-    with engine.connect() as conn:
+    with _connect(bind) as conn:
         rows = conn.execute(
             select(r.c.sanction_id, r.c.full_name, r.c.relationship_type)
             .where(r.c.sanction_id.in_(_active_ids(conn, tenant_id, selection.borrower_kind)),
@@ -289,3 +302,47 @@ def relationship_not_allowed(engine: Engine, tenant_id: str, submission_type: st
                                    f"{constitution}: allowed {', '.join(allowed)} (Annexure D part A); "
                                    "the bureau rejects the borrower's record"))  # fmt: skip
     return _order(out)
+
+
+@dataclass
+class UploadFindings:
+    """The data quality findings that involve one upload's sanctions, as they would be once it is saved."""
+
+    same_borrower: list[SameBorrower] = field(default_factory=list)
+    duplicate_guarantors: list[SanctionFinding] = field(default_factory=list)
+    relationship_not_allowed: list[SanctionFinding] = field(default_factory=list)
+
+
+def upload_findings(
+    engine: Engine,
+    tenant_id: str,
+    submission_type: str,
+    load_id: int,
+    sanctions: Sequence[SanctionIn],
+    accounts: Sequence[AccountIn] = (),
+) -> UploadFindings:
+    """Save the upload on trial, run the data quality page's own checks, and roll back: nothing is kept. Only findings
+    that touch a sanction of this upload are returned (a same-borrower group when any of its sanctions is in it)."""
+    keys = {ref_key(x.sanction_reference_number) for x in sanctions}
+    if not keys or SELECTION.get(str(submission_type).upper()) is None:
+        return UploadFindings()
+    s = dm_sanction
+    with engine.connect() as conn:
+        trial = conn.begin()
+        try:
+            apply_on(conn, tenant_id, load_id, sanctions, accounts)
+            ids: set[int] = set()
+            part = sorted(keys)
+            for i in range(0, len(part), 500):
+                ids.update(conn.execute(select(s.c.sanction_id).where(
+                    s.c.tenant_id == tenant_id, s.c.sanction_ref_key.in_(part[i : i + 500]))).scalars())  # fmt: skip
+            out = UploadFindings(
+                [g for g in same_borrower(conn, tenant_id, submission_type)
+                 if any(x.sanction_id in ids for x in g.sanctions)],
+                [f for f in duplicate_guarantors(conn, tenant_id, submission_type) if f.sanction.sanction_id in ids],
+                [f for f in relationship_not_allowed(conn, tenant_id, submission_type)
+                 if f.sanction.sanction_id in ids],
+            )  # fmt: skip
+        finally:
+            trial.rollback()
+    return out

@@ -153,6 +153,13 @@ def upload_preview(load_id: int):
         preview = preview_upload(s.engine, row)
     except UploadConflict as exc:
         fail(f"This upload cannot be saved: {exc}", 409)
+    found = preview.pop("findings")
+    if found is not None:
+        from app.api.quality import checks_json
+
+        checks = checks_json(s.engine, row.submission_type, found.same_borrower, found.duplicate_guarantors,
+                             found.relationship_not_allowed)  # fmt: skip
+        preview["quality"] = {"checks": checks, "total": sum(c["count"] for c in checks)}
     return jsonify(load_id=load_id, preview=preview, marker=marker)
 
 
