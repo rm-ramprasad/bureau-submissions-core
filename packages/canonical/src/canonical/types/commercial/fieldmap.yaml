@@ -1,0 +1,222 @@
+# Field map (owner 2026-12-21, linkage step 3): where every column of the commercial input workbook is kept in the
+# customer tables, and how its value is changed on the way. Read by canonical/fieldmap.py; checked against
+# inputs.yaml (every column once), the customer tables (every target exists) and the code lists. It states what the
+# upload views (migrations/azure/views/commercial.sql, vw_commercial_sanction_*) do; the input check (step 4) compares
+# each upload's workbook with the customer tables by it.
+#
+# Per sheet:  rows: one   one row per sanction (Sanction, BS): fields of the sanction / its borrower
+#             rows: each  every row is one item of a list of the sanction (AS, RS, GS, SS, CD, NeSL_Security)
+# A column:   key                     the Sanction Reference Number (links the row to its sanction)
+#             <target>                kept as written (spaces at the ends trimmed)
+#             {to: <target>, as: <how>}   changed on the way:
+#                 label:<code list>   the workbook's label -> its code (unknown label: kept as written)
+#                 code:<code list>    a code, checked against the code list (unknown: kept as written)
+#                 date | amount | int | percent    read as a date / amount / whole number / percentage
+#                 phone_with:<column> "<that column>-<this>" (area code before the number), when this is filled
+#                 or:<column>         this, or that column when this is blank
+#                 clean_text          line breaks and commas removed
+#             {skip: <why>}           not kept
+# Targets:    sanction.<column>       dm_sanction (Sanction and BS sheets)
+#             <list>.<column>         one row of the list per workbook row (addresses, phones, emails, guarantors,
+#                                     relationships, securities, cheques, nesl_securities)
+#             <list>[<type>].<column> the row of that type (identifiers[PAN], phones[MOBILE])
+
+sheets:
+  Sanction:
+    rows: one
+    columns:
+      sanction_reference_number: key
+      customer_name: {skip: "the name is the BS sheet's Borrower's Name; this one helps the uploader only"}
+      credit_type_label: {to: sanction.account_type, as: "label:account_type"}
+      repayment_frequency_label: {to: sanction.payment_frequency, as: "label:payment_frequency"}
+      contact_person_name: sanction.contact_person_name
+      suit_filed_status: {to: sanction.suit_filed_status, as: "code:suit_filed_status"}
+      suit_reference_number: sanction.suit_reference
+      suit_amount_in_rupees: {to: sanction.suit_amount, as: amount}
+      creditor_rm_email: sanction.creditor_rm_email
+      nesl_debt_subtype: sanction.nesl_debt_subtype
+      date_of_suit_filing: {to: sanction.suit_date, as: date}
+      date_of_last_acknowledgement: {to: sanction.last_acknowledgement_date, as: date}
+      nesl_indicator: sanction.nesl_indicator
+
+  BS:
+    rows: one
+    columns:
+      sanction_reference_number: key
+      flag: {skip: workbook helper column}
+      segment_identifier: {skip: workbook helper column (always BS)}
+      member_branch_code: sanction.branch_code
+      previous_member_branch_code: sanction.previous_branch_code
+      borrower_name: sanction.full_name
+      borrower_short_name: sanction.short_name
+      company_registration_number: identifiers[COMPANY_REGISTRATION].id_number
+      date_of_incorporation: {to: sanction.incorporation_date, as: date}
+      pan: identifiers[PAN].id_number
+      cin: identifiers[CIN].id_number
+      tin: identifiers[TIN].id_number
+      service_tax_no: identifiers[SERVICE_TAX].id_number
+      other_id: {skip: not kept today (no field in the file layout)}
+      borrowers_legal_constitution_label: {to: sanction.legal_constitution, as: "label:legal_constitution"}
+      business_category_label: {to: sanction.business_category, as: "label:business_category"}
+      business_industry_type_label: {to: sanction.industry_type, as: "label:industry_type"}
+      class_of_activity_1: sanction.activity_class_1
+      class_of_activity_2: sanction.activity_class_2
+      class_of_activity_3: sanction.activity_class_3
+      sic_code: sanction.hsn_code
+      sales_figure: {to: sanction.sales_amount, as: amount}
+      financial_year: {to: sanction.sales_year, as: date}
+      number_of_employees: {to: sanction.employee_count, as: int}
+      credit_rating: sanction.credit_rating
+      assessment_agency_authority: {to: sanction.rating_agency, as: "label:rating_agency"}
+      credit_rating_as_on: {to: sanction.rating_date, as: date}
+      credit_rating_expiry_date: {to: sanction.rating_expiry_date, as: date}
+
+  AS:
+    rows: each
+    columns:
+      sanction_reference_number: key
+      flag: {skip: workbook helper column}
+      segment_identifier: {skip: workbook helper column (always AS)}
+      borrower_office_location_type_label: {to: addresses.address_category, as: "label:address_category"}
+      borrower_office_duns_number: {skip: not kept today (DUNS)}
+      address_line_1: addresses.address_line_1
+      address_line_2: addresses.address_line_2
+      address_line_3: addresses.address_line_3
+      city_town: addresses.city
+      district: addresses.district
+      state_label: {to: addresses.state_code, as: "label:state_code"}
+      pin_code: addresses.pin_code
+      country_label: {to: addresses.country, as: "label:country"}
+      mobile_number_s: phones[MOBILE].phone_number
+      telephone_number_s: {to: "phones[OFFICE].phone_number", as: "phone_with:telephone_area_code"}
+      telephone_area_code: {skip: "kept with the telephone number (phone_with)"}
+      email_id: emails.email
+
+  RS:
+    rows: each
+    columns:
+      sanction_reference_number: key
+      flag: {skip: workbook helper column}
+      segment_identifier: {skip: workbook helper column}
+      relationship_duns_number: {skip: not kept today (DUNS)}
+      related_type_label: {to: relationships.related_type, as: "label:related_type"}
+      relationship_label: {to: relationships.relationship_type, as: "label:relationship_type"}
+      full_name: {to: relationships.full_name, as: "or:business_entity_name"}
+      business_entity_name: {skip: "kept as the name when Full Name is blank (or)"}
+      business_category: {to: relationships.business_category, as: "label:business_category"}
+      business_industry_type: {to: relationships.industry_type, as: "label:industry_type"}
+      individual_name_prefix: relationships.name_prefix
+      company_registration_number: relationships.company_registration
+      gender_label: {to: relationships.gender, as: "label:gender"}
+      date_of_incorporation: {to: relationships.incorporation_date, as: date}
+      date_of_birth: {to: relationships.birth_date, as: date}
+      pan: relationships.pan
+      voter_id: relationships.voter_id
+      passport_number: relationships.passport
+      driving_licence_id: relationships.driving_licence
+      uid: relationships.aadhaar
+      ration_card_no: relationships.ration_card
+      cin: relationships.cin
+      din: relationships.din
+      tin: relationships.tin
+      service_tax_no: relationships.service_tax
+      other_id: {skip: not kept today (no field in the file layout)}
+      percentage_of_control: {to: relationships.control_percentage, as: percent}
+      address_line_1: relationships.address_line_1
+      address_line_2: relationships.address_line_2
+      address_line_3: relationships.address_line_3
+      city_town: relationships.city
+      district: relationships.district
+      state_label: {to: relationships.state_code, as: "label:state_code"}
+      pin_code: relationships.pin_code
+      country_label: {to: relationships.country, as: "label:country"}
+      mobile_number_s: relationships.mobile
+      telephone_number_s: relationships.telephone
+      telephone_area_code: relationships.telephone_area_code
+      fax_number_s: {skip: "NOT KEPT although the customer tables have a fax field: owner to decide"}
+      fax_area_code: {skip: "NOT KEPT although the customer tables have a fax field: owner to decide"}
+
+  GS:
+    rows: each
+    columns:
+      sanction_reference_number: key
+      flag: {skip: workbook helper column}
+      segment_identifier: {skip: workbook helper column}
+      guarantor_duns_number: {skip: not kept today (DUNS)}
+      guarantor_type_label: {to: guarantors.related_type, as: "label:related_type"}
+      business_category_label: {to: guarantors.business_category, as: "label:business_category"}
+      business_industry_type_label: {to: guarantors.industry_type, as: "label:industry_type"}
+      guarantor_entity_name: {skip: "kept as the name when Full Name is blank (or)"}
+      individual_name_prefix: guarantors.name_prefix
+      full_name: {to: guarantors.full_name, as: "or:guarantor_entity_name"}
+      gender_label: {to: guarantors.gender, as: "label:gender"}
+      company_registration_number: guarantors.company_registration
+      date_of_incorporation: {to: guarantors.incorporation_date, as: date}
+      date_of_birth: {to: guarantors.birth_date, as: date}
+      pan: guarantors.pan
+      voter_id: guarantors.voter_id
+      passport_number: guarantors.passport
+      driving_licence_id: guarantors.driving_licence
+      uid: guarantors.aadhaar
+      ration_card_no: guarantors.ration_card
+      cin: guarantors.cin
+      din: guarantors.din
+      tin: guarantors.tin
+      service_tax_no: guarantors.service_tax
+      other_id: {skip: not kept today (no field in the file layout)}
+      address_line_1: guarantors.address_line_1
+      address_line_2: guarantors.address_line_2
+      address_line_3: guarantors.address_line_3
+      city_town: guarantors.city
+      district: guarantors.district
+      state_label: {to: guarantors.state_code, as: "label:state_code"}
+      pin_code: guarantors.pin_code
+      country_label: {to: guarantors.country, as: "label:country"}
+      mobile_number_s: guarantors.mobile
+      telephone_area_code: guarantors.telephone_area_code
+      telephone_number_s: guarantors.telephone
+      fax_area_code: {skip: "NOT KEPT although the customer tables have a fax field: owner to decide"}
+      fax_number_s: {skip: "NOT KEPT although the customer tables have a fax field: owner to decide"}
+
+  SS:
+    rows: each
+    columns:
+      sanction_reference_number: key
+      flag: {skip: workbook helper column}
+      segment_identifier: {skip: workbook helper column (always SS)}
+      value_of_security: {to: securities.security_value, as: amount}
+      currency_type: securities.currency
+      type_of_security_label: {to: securities.security_type, as: "label:security_type"}
+      security_classification_label: {to: securities.security_classification, as: "label:security_classification"}
+      date_of_valuation: {to: securities.valuation_date, as: date}
+
+  NeSL_Security:
+    rows: each
+    columns:
+      customer_name: {skip: "the name is the BS sheet's Borrower's Name; this one helps the uploader only"}
+      sanction_reference_number: key
+      date_of_creation_of_security_interest: {to: nesl_securities.charge_created_date, as: date}
+      nesl_type_of_charge_created: nesl_securities.charge_type
+      nesl_asset_type: nesl_securities.asset_type
+      nesl_security_type: nesl_securities.security_type
+      nesl_security_category: nesl_securities.security_category
+      asset_id: nesl_securities.asset_id
+      description_of_security: {to: nesl_securities.description, as: clean_text}
+      value_of_security: {to: nesl_securities.security_value, as: amount}
+      date_of_valuation: {to: nesl_securities.valuation_date, as: date}
+      roc_charge_id: nesl_securities.roc_charge_id
+      cersai_security_interest_id: nesl_securities.cersai_id
+      part_b_remarks: nesl_securities.remarks
+
+  CD:
+    rows: each
+    columns:
+      sanction_reference_number: key
+      flag: {skip: workbook helper column}
+      segment_identifier: {skip: workbook helper column (always CD)}
+      date_of_dishonour: {to: cheques.dishonour_date, as: date}
+      amount: {to: cheques.amount, as: amount}
+      instrument_cheque_number: cheques.instrument_number
+      number_of_times_dishonoured: {to: cheques.dishonour_count, as: int}
+      cheque_issue_date: {to: cheques.cheque_issue_date, as: date}
+      reason_for_dishonour: {to: cheques.reason, as: "label:dishonour_reason"}
