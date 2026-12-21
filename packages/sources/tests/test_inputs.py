@@ -201,8 +201,8 @@ def test_rows_and_values_are_reported_not_fatal(engine):
         {
             "BS": [
                 {"borrower_name": "NO KEY"},
-                {"sanction_reference_number": 1, "pan": "#N/A"},
-                {"sanction_reference_number": 2, "cin": "X" * 1200},
+                {"sanction_reference_number": "1", "pan": "#N/A"},
+                {"sanction_reference_number": "2", "cin": "X" * 1200},
                 {"sanction_reference_number": "9" * 150},
             ]
         },
@@ -213,11 +213,11 @@ def test_rows_and_values_are_reported_not_fatal(engine):
         ("WARN", "KEY_MISSING", 2, "sanction_reference_number"),
         ("WARN", "EXCEL_ERROR", 3, "pan"),
         ("WARN", "VALUE_TOO_LONG", 4, "cin"),
-        ("WARN", "VALUE_TOO_LONG", 5, "sanction_reference_number"),
+        ("HOLD", "KEY_TOO_LONG", 5, "sanction_reference_number"),  # a key is never cut (linkage step 2)
     ]
     bs = staged(engine, "COMMERCIAL", "BS")
     assert (
-        [r["sanction_reference_number"] for r in bs] == ["1", "2", "9" * 100]
+        [r["sanction_reference_number"] for r in bs] == ["1", "2"]
         and bs[0]["pan"] is None
         and len(bs[1]["cin"]) == 1000
     )
@@ -259,7 +259,7 @@ def test_headers_may_differ_in_case_spacing_and_quotes(engine):
     ],
 )
 def test_layout_problems_stop_the_load_and_keep_nothing(engine, kw, code):
-    data = workbook("COMMERCIAL", {"BS": [{"sanction_reference_number": 1}]}, **kw)
+    data = workbook("COMMERCIAL", {"BS": [{"sanction_reference_number": "1"}]}, **kw)
     result = load(engine, "COMMERCIAL", data)
     assert result.status == "FAILED" and result.row_counts == {} and [i.code for i in result.errors] == [code]
     assert staged(engine, "COMMERCIAL", "BS") == []  # all sheets or nothing
@@ -271,7 +271,7 @@ def test_layout_problems_stop_the_load_and_keep_nothing(engine, kw, code):
 
 def test_hidden_sheets_are_never_read(engine):
     data = workbook(
-        "COMMERCIAL", {"BS": [{"sanction_reference_number": 1}]}, extra_sheets=["Audit Framework", "Master Data"]
+        "COMMERCIAL", {"BS": [{"sanction_reference_number": "1"}]}, extra_sheets=["Audit Framework", "Master Data"]
     )
     wb = openpyxl.load_workbook(io.BytesIO(data))
     for name in ("Audit Framework", "Master Data"):
@@ -304,7 +304,7 @@ def test_each_upload_is_its_own_load(engine):
 
 
 def test_retention_purges_staged_rows_and_keeps_the_header(engine):
-    data = workbook("COMMERCIAL", {"BS": [{"sanction_reference_number": 1}, {"pan": "no key"}]})
+    data = workbook("COMMERCIAL", {"BS": [{"sanction_reference_number": "1"}, {"pan": "no key"}]})
     old = load(engine, "COMMERCIAL", data)
     assert purge_loads(engine, NOW - timedelta(days=1)) == []
     assert purge_loads(engine, NOW + timedelta(days=1)) == [old.load_id]

@@ -169,6 +169,7 @@ def _plain(v: Any) -> Any:
     return str(v)
 
 
+HELD_CODES = {"KEY_NOT_TEXT", "KEY_TOO_LONG", "REF_SPELLING"}  # linkage step 2: the sanction is not saved
 QUALITY_TYPES = {"COMMERCIAL"}  # as the Data quality page (owner 2026-12-10: Commercial first)
 
 
@@ -176,11 +177,11 @@ def preview_upload(engine: Engine, row: Any) -> dict[str, Any]:
     """What saving one loaded upload (its staging rows) in the customer tables would change, compared with them now.
     Nothing is saved. Raises UploadConflict when the upload cannot be saved at all (the reason in plain words)."""
     from canonical.master.apply import preview_upload as preview_changes
-    from sources.master_load import master_inputs
+    from sources.master_load import gated_inputs, with_held
     from sources.quality import upload_findings
 
-    sanctions, accounts = master_inputs(engine, row.submission_type, row.load_id)
-    res = preview_changes(engine, row.tenant_id, row.load_id, sanctions, accounts)
+    sanctions, accounts, held = gated_inputs(engine, row.submission_type, row.load_id)
+    res = with_held(preview_changes(engine, row.tenant_id, row.load_id, sanctions, accounts), held)
     findings = None
     if str(row.submission_type).upper() in QUALITY_TYPES:  # the Data quality page's checks, on this upload
         findings = upload_findings(engine, row.tenant_id, row.submission_type, row.load_id, sanctions, accounts)
@@ -263,9 +264,12 @@ def save_upload(engine: Engine, row: Any) -> tuple[bool, str, str | None]:
         _items(engine, load_id, [*res.items, {"code": "NOTHING_SAVED", "message": f"Nothing was saved: {reason}"}])
         return False, f"{name} was not saved in the customer tables: {reason}", reason
     left_out = sum(1 for i in res.items if i["code"] == "NO_BORROWER")
+    held = len({i.get("sanction_reference_number") or i.get("account_number") or i["message"]
+                for i in res.items if i["code"] in HELD_CODES})  # fmt: skip
     summary = (f"sanctions {res.sanctions_added} added, {res.sanctions_updated} updated; accounts "
                f"{res.accounts_added} added, {res.accounts_updated} updated; {res.changes} values changed"
                + (f"; {left_out} account(s) not saved" if left_out else "")
+               + (f"; {held} held back for a key problem (see Not saved)" if held else "")
                + ("; many values cleared" if any(i["code"] == "MANY_CLEARED" for i in res.items) else ""))  # fmt: skip
     _items(engine, load_id, res.items)
     _stage(engine, load_id, SAVING, applied_at=utcnow(), apply_summary=summary[:1000])

@@ -335,10 +335,31 @@ class _Applier:
                                                "load_id": self.load_id} for item in new])  # fmt: skip
         return True
 
+    def _spelled_otherwise(self, ss: dict[str, _Sanction]) -> set[str]:
+        """REF_SPELLING (owner 2026-12-21): a saved sanction written otherwise in this upload (same letters and digits,
+        other punctuation) is not saved, so two references never merge silently; ends' spaces and case do not count."""
+        held: set[str] = set()
+        keys = sorted(ss)
+        for part in _chunks(keys):
+            q = select(dm_sanction.c.sanction_ref_key, dm_sanction.c.sanction_reference_number).where(
+                dm_sanction.c.tenant_id == self.tenant_id, dm_sanction.c.sanction_ref_key.in_(part)
+            )
+            for key, saved in self.conn.execute(q):
+                new = ss[key].ref
+                if str(saved).strip().upper() != new.strip().upper():
+                    held.add(key)
+                    self.result.items.append({"code": "REF_SPELLING", "sanction_reference_number": new,
+                        "message": f"Not saved: Sanction Reference Number {new} is saved as {saved}. Write it as "
+                                   f"{saved} in the workbook and upload it again."})  # fmt: skip
+        return held
+
     def run(self, sanctions: Sequence[SanctionIn], accounts: Sequence[AccountIn]) -> ApplyResult:
         res = self.result
         ss: dict[str, _Sanction] = _first_wins([_sanction(s) for s in sanctions], lambda s: s.key, "Sanction(s)",
                                                res.warnings, res.items)  # fmt: skip
+        held = self._spelled_otherwise(ss)
+        for key in held:
+            del ss[key]
         sanction_ids = self._upsert(dm_sanction, "sanction_id", "sanction_ref_key",
                                     {k: {"sanction_reference_number": s.ref, **s.row} for k, s in ss.items()})  # fmt: skip
         res.sanctions_added, res.sanctions_updated, res.sanctions_unchanged = self._counts
@@ -359,7 +380,7 @@ class _Applier:
         accs: dict[str, tuple[str, str, tuple[Any, ...]]] = _first_wins(
             [(_key(a.account_number, "An account"), _key(ref_key(a.sanction_reference_number), f"Account "
               f"{a.account_number}: a sanction"), tuple(_row(a.values, ACCOUNT_FIELDS, a.account_number).values()))
-             for a in accounts],
+             for a in accounts if ref_key(a.sanction_reference_number) not in held],
             lambda a: a[0], "Account(s)", res.warnings, res.items,
         )  # fmt: skip
         raw_ref = {a.account_number.strip(): a.sanction_reference_number for a in accounts}

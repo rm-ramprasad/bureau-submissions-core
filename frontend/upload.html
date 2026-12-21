@@ -188,21 +188,21 @@
         <div class="panel-head"><h2>Data-quality issues</h2>
           <div class="row">
             <select x-model="severity"><option value="">All</option><option value="ERROR">Blocking</option>
-              <option value="WARN">Warnings</option></select>
+              <option value="HOLD">Not saved (key problem)</option><option value="WARN">Warnings</option></select>
             <button class="secondary" @click="csv('issues')">Download (CSV)</button>
           </div></div>
         <div class="panel-body" x-show="(u.summary || []).length">
           <template x-for="g in u.summary" :key="g.code + g.sheet + g.column">
-            <div :class="g.severity === 'ERROR' ? 'error' : ''"
-                 x-text="`${g.severity === 'ERROR' ? 'Blocks' : 'Warning'}: ${g.title} (${F.num(g.count)} row(s), ${g.sheet || ''})`"></div>
+            <div :class="g.severity === 'WARN' ? '' : 'error'"
+                 x-text="`${{ERROR: 'Blocks', HOLD: 'Sanction not saved'}[g.severity] || 'Warning'}: ${g.title} (${F.num(g.count)} row(s), ${g.sheet || ''})`"></div>
           </template>
         </div>
         <div class="table-wrap"><table>
           <thead><tr><th>Severity</th><th>Check</th><th>Sheet</th><th>Row</th><th>Column</th><th>Message</th></tr></thead>
           <tbody>
             <template x-for="(i, n) in issues()" :key="n">
-              <tr><td><span class="badge" :class="i.severity === 'ERROR' ? 'b-FAILED' : 'b-PENDING'"
-                            x-text="i.severity === 'ERROR' ? 'Blocking' : 'Warning'"></span></td>
+              <tr><td><span class="badge" :class="i.severity === 'WARN' ? 'b-PENDING' : 'b-FAILED'"
+                            x-text="{ERROR: 'Blocking', HOLD: 'Not saved'}[i.severity] || 'Warning'"></span></td>
                 <td class="mono" x-text="i.code"></td><td x-text="i.sheet || ''"></td>
                 <td x-text="i.source_row || ''"></td><td class="mono" x-text="i.column_name || ''"></td>
                 <td x-text="i.message"></td></tr>

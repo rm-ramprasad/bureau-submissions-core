@@ -40,7 +40,7 @@ input_issue = Table(
     metadata,
     Column("issue_id", _PK, primary_key=True, autoincrement=True),
     Column("load_id", _PK, ForeignKey("automn.input_load.load_id"), nullable=False),
-    Column("severity", String(10), nullable=False),  # ERROR (the load stops) | WARN (the row or value is reported)
+    Column("severity", String(10), nullable=False),  # ERROR (the load stops) | HOLD (its sanction is not saved) | WARN
     Column("code", String(40), nullable=False),
     Column("sheet", Unicode(100)),
     Column("source_row", Integer),
