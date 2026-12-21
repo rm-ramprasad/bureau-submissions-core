@@ -407,6 +407,20 @@ def apply_upload(
         return _Applier(conn, tenant_id, load_id, now or utcnow()).run(sanctions, accounts)
 
 
+def apply_on(
+    conn: Connection,
+    tenant_id: str,
+    load_id: int,
+    sanctions: Sequence[SanctionIn] = (),
+    accounts: Sequence[AccountIn] = (),
+    *,
+    now: datetime | None = None,
+) -> ApplyResult:
+    """Apply one upload on a connection the caller holds, in the caller's transaction: it commits or rolls back (the
+    upload preview saves on trial, runs the data quality checks, and rolls back)."""
+    return _Applier(conn, tenant_id, load_id, now or utcnow()).run(sanctions, accounts)
+
+
 def preview_upload(
     engine: Engine,
     tenant_id: str,

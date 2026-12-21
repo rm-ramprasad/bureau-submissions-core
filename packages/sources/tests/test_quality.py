@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from sqlalchemy import insert, select
 
+from canonical.master.apply import PersonIn, SanctionIn
 from canonical.master.tables import (
     dm_sanction,
     dm_sanction_address,
@@ -15,7 +16,13 @@ from canonical.master.tables import (
     dm_sanction_security,
 )
 from canonical.staging.tables import input_load
-from sources.quality import duplicate_guarantors, relationship_not_allowed, same_borrower
+from sources.quality import (
+    UploadFindings,
+    duplicate_guarantors,
+    relationship_not_allowed,
+    same_borrower,
+    upload_findings,
+)
 
 NOW = datetime(2026, 12, 1, 10, 0)
 
@@ -161,3 +168,42 @@ def test_relationship_not_allowed_for_the_constitution(engine):
     assert (f.sanction.reference, f.sheet, f.value) == ("E023/2026-27", "RS", "SANJAY: OTHER_DIRECTOR")
     assert "PROPRIETOR" in f.detail
     assert relationship_not_allowed(engine, "nbfc_001", "NO_SUCH_TYPE") == []
+
+
+# ---------------------------------------------------------------- the upload preview (owner 2026-12-21)
+def _new_upload() -> SanctionIn:
+    """A sanction not saved yet: its borrower's PAN is on two saved sanctions under another name, and a guarantor is on
+    its GS sheet twice."""
+    return SanctionIn(
+        "500/2025-26",
+        PersonIn("ENTITY", {"full_name": "ORANGE RETAIL LLP", "legal_constitution": "11"},
+                 identifiers=[{"id_type": "PAN", "id_number": "AADCA1219K"}]),
+        guarantors=[{"related_key": "GS-1", "full_name": "Ravi", "pan": "ABCPR1234F"},
+                    {"related_key": "GS-2", "full_name": "Ravi K", "pan": "ABCPR1234F"}],
+    )  # fmt: skip
+
+
+def test_the_preview_runs_the_same_checks_on_the_unsaved_upload_and_keeps_nothing(engine):
+    setup(engine)
+    with engine.begin() as conn:
+        conn.execute(insert(input_load).values(
+            load_id=2, tenant_id="nbfc_001", submission_type="COMMERCIAL", file_name="Commercial-Nov.xlsx",
+            sha256="y", status="LOADED", loaded_by="ops", loaded_at=NOW,
+        ))  # fmt: skip
+        before = conn.execute(select(dm_sanction.c.sanction_id)).scalars().all()
+    found = upload_findings(engine, "nbfc_001", "COMMERCIAL", 2, [_new_upload()])
+    (group,) = found.same_borrower  # 145/216 differ too, but neither is in this upload
+    assert group.pan == "AADCA1219K"
+    assert [x.reference for x in group.sanctions] == ["234/2024-25", "287/2024-25", "500/2025-26"]
+    assert group.sanctions[-1].upload == "Commercial-Nov.xlsx"
+    (dup,) = found.duplicate_guarantors
+    assert (dup.sanction.reference, dup.sheet) == ("500/2025-26", "GS")
+    assert found.relationship_not_allowed == []
+    with engine.connect() as conn:  # rolled back: nothing of the upload was kept
+        assert conn.execute(select(dm_sanction.c.sanction_id)).scalars().all() == before
+        assert conn.execute(select(dm_sanction_guarantor)).all() == []
+
+
+def test_the_preview_has_no_findings_without_sanctions_or_checks(engine):
+    assert upload_findings(engine, "nbfc_001", "COMMERCIAL", 2, []) == UploadFindings()
+    assert upload_findings(engine, "nbfc_001", "NO_SUCH_TYPE", 2, [_new_upload()]) == UploadFindings()

@@ -54,6 +54,51 @@
             </div>
           </div>
 
+          <template x-if="preview.quality">
+            <div class="panel">
+              <div class="panel-head"><h2>Data quality warnings</h2>
+                <span class="badge" :class="preview.quality.total ? 'b-WARN' : 'b-SUCCEEDED'"
+                      x-text="preview.quality.total ? preview.quality.total + ' to check' : 'None'"></span></div>
+              <div class="panel-body">
+                <p class="muted" x-show="preview.quality.total">The Data quality page's checks, as they would be once this
+                  file is saved, for the sanctions in it. Warnings only: you can still save. To fix them, correct the
+                  workbook and upload it again (Discard first).</p>
+                <p class="muted" x-show="!preview.quality.total">No data quality warnings for the sanctions in this file.</p>
+                <template x-for="c in preview.quality.checks.filter((x) => x.count)" :key="c.code">
+                  <div class="dq-preview">
+                    <h3 x-text="`${c.title} (${c.count})`"></h3>
+                    <p class="hint" x-text="c.help"></p>
+                    <template x-if="c.kind === 'sanction'">
+                      <div class="table-wrap"><table class="dq-table">
+                        <thead><tr><th>Sanction</th><th>Borrower</th><th>Sheet</th><th>Value</th><th>What to fix</th></tr></thead>
+                        <tbody><template x-for="(f, n) in c.findings" :key="n">
+                          <tr><td class="mono" x-text="f.reference"></td><td x-text="f.name"></td><td x-text="f.sheet"></td>
+                            <td class="mono" x-text="f.value"></td><td x-text="f.detail"></td></tr>
+                        </template></tbody>
+                      </table></div>
+                    </template>
+                    <template x-if="c.kind === 'borrower'">
+                      <div><template x-for="f in c.findings" :key="f.pan">
+                        <div class="table-wrap"><table class="dq-table">
+                          <caption><span x-text="f.name"></span> <span class="mono muted" x-text="f.pan"></span></caption>
+                          <thead><tr><th>Sheet</th><th>What</th><th>Field</th>
+                            <template x-for="x in f.sanctions" :key="x.sanction_id">
+                              <th><span class="mono" x-text="x.reference"></span>
+                                <div class="hint" x-text="x.upload"></div></th></template></tr></thead>
+                          <tbody><template x-for="(d, n) in f.differences" :key="n">
+                            <tr><td x-text="d.sheet"></td><td x-text="d.area"></td><td x-text="d.field"></td>
+                              <template x-for="x in f.sanctions" :key="x.sanction_id">
+                                <td class="mono" x-text="d.values[String(x.sanction_id)] ?? ''"></td></template></tr>
+                          </template></tbody>
+                        </table></div>
+                      </template></div>
+                    </template>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+
           <div class="panel flush" x-show="edits().length">
             <div class="panel-head"><h2>Changes to saved records</h2></div>
             <div class="table-wrap"><table>

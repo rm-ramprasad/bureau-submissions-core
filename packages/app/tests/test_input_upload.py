@@ -432,6 +432,41 @@ def test_the_preview_after_saving_the_same_file_shows_no_changes(api, engine):
     assert status == 200 and body["preview"]["changes"] == [] and body["preview"]["counts"]["values_changed"] == 0
 
 
+def test_a_consumer_preview_has_no_data_quality_section(api, engine):
+    from app.configstore import settings as S
+
+    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
+    _, data = upload_page(api, GOOD)
+    status, body = api.get(f"/uploads/{data['upload']['load_id']}/preview", tenant_id="nbfc_001")
+    assert status == 200 and "quality" not in body["preview"] and "findings" not in body["preview"]
+
+
+def test_the_preview_shows_the_data_quality_checks_for_the_upload(api, engine, monkeypatch):
+    """Commercial: the Data quality page's checks, as JSON the page shows (owner 2026-12-21, warnings only)."""
+    from datetime import datetime as dt
+
+    from app.api import uploads as U
+    from app.configstore import settings as S
+    from sources.quality import SanctionFinding, SanctionRef, UploadFindings
+
+    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
+    _, data = upload_page(api, GOOD)
+    ref = SanctionRef(7, "500/2025-26", "ORANGE RETAIL", "Commercial.xlsx", dt(2026, 12, 21))
+    dup = SanctionFinding(ref, "GS", "Guarantor listed more than once", "Ravi ABCPR1234F", "2 GS rows; keep one.")
+    monkeypatch.setattr(U, "preview_upload", lambda engine, row: {
+        "counts": {}, "changes": [], "changes_total": 0, "warnings": [], "items": [],
+        "findings": UploadFindings(duplicate_guarantors=[dup]),
+    })  # fmt: skip
+    status, body = api.get(f"/uploads/{data['upload']['load_id']}/preview", tenant_id="nbfc_001")
+    assert status == 200, body
+    quality = body["preview"]["quality"]
+    assert quality["total"] == 1
+    assert [(c["code"], c["count"]) for c in quality["checks"]] == [
+        ("SAME_BORROWER", 0), ("DUPLICATE_GUARANTOR", 1), ("RELATIONSHIP_NOT_ALLOWED", 0),
+    ]  # fmt: skip
+    assert quality["checks"][1]["findings"][0]["reference"] == "500/2025-26"
+
+
 def test_the_preview_needs_a_loaded_upload_of_this_tenant(api, engine):
     assert api.get("/uploads/999/preview", tenant_id="nbfc_001")[0] == 404
     _, data = upload_page(api, b"not a workbook")
@@ -563,3 +598,21 @@ def test_issue_titles_drop_the_row_and_its_record():
         == "The related party needs a name"
     )
     assert _title("row 12: Gender is not a known label ('F')") == "Gender is not a known label"
+
+
+def test_a_commercial_preview_runs_the_data_quality_checks_on_the_upload(engine, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.uploadjobs import preview_upload
+    from canonical.master.apply import PersonIn, SanctionIn
+    from sources import master_load
+
+    new = SanctionIn("500/2025-26", PersonIn("ENTITY", {"full_name": "ORANGE RETAIL"}),
+                     guarantors=[{"related_key": "GS-1", "full_name": "Ravi", "pan": "ABCPR1234F"},
+                                 {"related_key": "GS-2", "full_name": "Ravi K", "pan": "ABCPR1234F"}])  # fmt: skip
+    monkeypatch.setattr(master_load, "master_inputs", lambda engine, kind, load_id: ([new], []))
+    row = SimpleNamespace(tenant_id="nbfc_001", submission_type="COMMERCIAL", load_id=1)
+    out = preview_upload(engine, row)
+    assert out["counts"]["sanctions_added"] == 1
+    (dup,) = out["findings"].duplicate_guarantors
+    assert dup.sanction.reference == "500/2025-26"
