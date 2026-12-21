@@ -1,0 +1,74 @@
+# Field map (owner 2026-12-21, linkage step 3): where every column of the consumer input workbook is kept in the
+# customer tables, and how its value is changed on the way. Format: types/commercial/fieldmap.yaml. It states what the
+# upload views do (migrations/azure/views/consumer.sql: vw_consumer_party*, vw_consumer_account_holder,
+# vw_consumer_account_static).
+#
+# The Consumer sheet has one row per holder of an account (rows: holder). The account number is the sanction:
+#   person.<column>        the holder: the borrower on dm_sanction, a co-borrower / guarantor on dm_sanction_holder
+#   <list>[<type>].<column> the holder's ID / phone of that type; emails[1], addresses[1]: the sheet's 1st / 2nd slot
+#   account.<column>       dm_sanction_account, from the account's FIRST row (other rows' values are not used:
+#                          ACCOUNT_FIELDS_DIFFER warns when they differ)
+
+sheets:
+  Consumer:
+    rows: holder
+    columns:
+      curr_new_account_no: key
+      consumer_name: person.full_name
+      date_of_birth: {to: person.birth_date, as: date}
+      gender_label: {to: person.gender, as: "label:gender"}
+      occupation_code_label: {to: person.occupation, as: "label:occupation"}
+      income: {to: person.income, as: amount}
+      net_gross_income_indicator: {to: person.income_basis, as: "code:income_basis"}
+      monthly_annual_income_indicator: {to: person.income_period, as: "code:income_period"}
+      ownership_indicator_label: {to: person.ownership_indicator, as: "label:ownership_indicator"}
+
+      income_tax_id_number: identifiers[PAN].id_number
+      passport_number: identifiers[PASSPORT].id_number
+      passport_issue_date: {to: "identifiers[PASSPORT].issue_date", as: date}
+      passport_expiry_date: {to: "identifiers[PASSPORT].expiry_date", as: date}
+      voter_id_number: identifiers[VOTER_ID].id_number
+      driving_license_number: identifiers[DRIVING_LICENCE].id_number
+      driving_license_issue_date: {to: "identifiers[DRIVING_LICENCE].issue_date", as: date}
+      driving_license_expiry_date: {to: "identifiers[DRIVING_LICENCE].expiry_date", as: date}
+      ration_card_number: identifiers[RATION_CARD].id_number
+      universal_id_number: identifiers[AADHAAR].id_number
+      ckyc: identifiers[CKYC].id_number
+      g_ram_g: identifiers[G_RAM_G].id_number
+      additional_id_no_1: {skip: not kept today (no field in the file layout)}
+      additional_id_no_2: {skip: not kept today (no field in the file layout)}
+
+      telephone_no_mobile: phones[MOBILE].phone_number
+      telephone_no_residence: phones[HOME].phone_number
+      telephone_no_office: phones[OFFICE].phone_number
+      extension_office: phones[OFFICE].extension
+      telephone_no_other: phones[NOT_CLASSIFIED].phone_number
+      extension_other: phones[NOT_CLASSIFIED].extension
+      email_id_1: emails[1].email
+      email_id_2: emails[2].email
+
+      address_line_1: addresses[1].address_line_1
+      state_code_1_label: {to: "addresses[1].state_code", as: "label:state_code"}
+      pin_code_1: addresses[1].pin_code
+      address_category_1_label: {to: "addresses[1].address_category", as: "label:address_category"}
+      residence_code_1_label: {to: "addresses[1].residence_code", as: "label:residence_code"}
+      address_line_2: addresses[2].address_line_1
+      state_code_2_label: {to: "addresses[2].state_code", as: "label:state_code"}
+      pin_code_2: addresses[2].pin_code
+      address_category_2_label: {to: "addresses[2].address_category", as: "label:address_category"}
+      residence_code_2_label: {to: "addresses[2].residence_code", as: "label:residence_code"}
+
+      current_new_member_code: {skip: "the member's own code: the file takes it from the client settings"}
+      current_new_member_short_name: {skip: "the member's own name: the file takes it from the client settings"}
+      account_type_label: {skip: "the code column Account Type is kept; ACCOUNT_TYPE_AGREES checks the two agree"}
+      account_type: {to: account.account_type, as: "code:account_type"}
+      old_mbr_code: account.old_member_code
+      old_mbr_short_name: account.old_member_short_name
+      old_acc_no: account.old_account_number
+      old_acc_type: {to: account.old_account_type, as: "code:account_type"}
+      old_ownership_indicator: {to: account.old_ownership_indicator, as: "code:ownership_indicator"}
+      suit_filed_wilful_default_label: {to: account.suit_filed_status, as: "label:suit_filed_status"}
+      value_of_collateral: {to: account.collateral_value, as: amount}
+      type_of_collateral_label: {to: account.collateral_type, as: "label:collateral_type"}
+      payment_frequency_label: {to: account.payment_frequency, as: "label:payment_frequency"}
+      actual_payment_amt: {to: account.actual_payment_amount, as: amount}
