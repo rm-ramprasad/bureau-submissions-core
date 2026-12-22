@@ -4,6 +4,7 @@
 document.addEventListener("alpine:init", () => {
   Alpine.data("qualityPage", () => ({
     checks: [],
+    tab: 0,  // one check at a time (owner 2026-12-22): the first with findings opens
     loading: false,
     query: "",
 
@@ -12,6 +13,7 @@ document.addEventListener("alpine:init", () => {
       try {
         const data = await Api.get("/data-quality", { tenant: App.store().tenant, type: F.param("type") || "COMMERCIAL" });
         this.checks = data.checks;
+        this.tab = Math.max(0, this.checks.findIndex((c) => c.count));
       } catch (e) { App.error(e); } finally { this.loading = false; }
     },
 

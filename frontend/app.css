@@ -456,3 +456,5 @@ dl.facts dd { margin: 0; }
 .dq-preview + .dq-preview { margin-top: 18px; }
 .dq-preview h3 { margin: 0 0 4px; font-size: 14px; }
 .dq-preview caption { text-align: left; padding: 6px 0; font-weight: 600; }
+.dq-tabs { margin: 12px 0 16px; flex-wrap: wrap; }
+.dq-tabs .badge { margin-left: 6px; }
