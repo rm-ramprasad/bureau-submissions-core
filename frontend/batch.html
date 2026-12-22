@@ -22,8 +22,8 @@
   <div class="page-head">
     <div>
       <h1 x-text="!id ? 'New request' : (b ? 'Request · ' + b.tenant.display_name : 'Request')"></h1>
-      <p class="subtitle" x-show="!id">Create the request, upload the input workbook, add any exceptions, validate, then
-        generate the bureau files. This page shows each step as you go.</p>
+      <p class="subtitle" x-show="!id">Create the request, add any exceptions, validate, then generate the bureau
+        files. The data comes from what is saved on the <a href="uploads.html">Uploads</a> page. This page shows each step as you go.</p>
       <p class="subtitle" x-show="b" x-cloak>
         <span class="mono" x-text="id"></span> · as of <span x-text="F.d(b?.rows[0].as_of_date)"></span>
         · <span x-text="validationRows().map((r) => F.title(r.submission_type)).join(', ')"></span>
@@ -33,7 +33,7 @@
   </div>
 
   <ol class="steps stepper">
-    <template x-for="([key, label], n) in STEPS" :key="key">
+    <template x-for="([key, label], n) in stepList()" :key="key">
       <li :class="steps()[key] + (key === current() ? ' here' : '')">
         <a href="#" @click.prevent="show(key)">
           <span class="step-no" x-text="steps()[key] === 'done' ? '✓' : steps()[key] === 'failed' ? '!' : n + 1"></span>
@@ -108,9 +108,9 @@
       </p>
 
       <!-- ===================== 2 upload & check -->
-      <section class="panel flush step-panel" id="step-upload" :class="steps().upload">
+      <section class="panel flush step-panel" id="step-upload" :class="steps().upload" x-show="hasUploadStep()">
         <div class="panel-head clickable" @click="toggle('upload')">
-          <h2><span class="step-no" x-text="steps().upload === 'done' ? '✓' : '2'"></span> Upload &amp; check the workbook</h2>
+          <h2><span class="step-no" x-text="stepNo('upload')"></span> Upload &amp; check the workbook</h2>
           <span><span class="muted" x-show="!isOpen('upload')" x-text="input()?.latest
               ? `${input().latest.file_name} · ${Object.values(input().latest.row_counts).reduce((a, n) => a + n, 0)} rows · `
                 + `${(input().latest.summary || []).filter((g) => g.severity === 'ERROR').length} blocking, `
@@ -197,7 +197,7 @@
       <!-- ===================== 3 exceptions + submit -->
       <section class="panel flush step-panel" id="step-exceptions" :class="steps().exceptions">
         <div class="panel-head clickable" @click="toggle('exceptions')">
-          <h2><span class="step-no" x-text="steps().exceptions === 'done' ? '✓' : '3'"></span> Exceptions (optional) and submit</h2>
+          <h2><span class="step-no" x-text="stepNo('exceptions')"></span> Exceptions (optional) and submit</h2>
           <span><span class="muted" x-show="!isOpen('exceptions')"
                       x-text="page.adjustments.filter((a) => a.is_active).length + ' exclusion(s) / override(s)'"></span>
             <span x-text="isOpen('exceptions') ? '▾' : '▸'"></span></span></div>
@@ -294,7 +294,7 @@
       <!-- ===================== 4 validation -->
       <section class="panel flush step-panel" id="step-validate" :class="steps().validate">
         <div class="panel-head clickable" @click="toggle('validate')">
-          <h2><span class="step-no" x-text="steps().validate === 'done' ? '✓' : '4'"></span> Validate</h2>
+          <h2><span class="step-no" x-text="stepNo('validate')"></span> Validate</h2>
           <span><span class="muted" x-show="!isOpen('validate')" x-text="{ todo: 'After you submit', running: 'Running…',
               failed: 'Failed', done: b.snapshots.map((s) => `${F.num(s.report.kpis.reported)} of ${F.num(s.report.kpis.records)} will be reported`).join(' · ') }[steps().validate]"></span>
             <span x-text="isOpen('validate') ? '▾' : '▸'"></span></span></div>
@@ -368,7 +368,7 @@
       <!-- ===================== 5 generate (once) -->
       <section class="panel flush step-panel" id="step-generate" :class="steps().generate">
         <div class="panel-head clickable" @click="toggle('generate')">
-          <h2><span class="step-no" x-text="steps().generate === 'done' ? '✓' : '5'"></span> Generate the bureau files</h2>
+          <h2><span class="step-no" x-text="stepNo('generate')"></span> Generate the bureau files</h2>
           <span><span class="muted" x-show="!isOpen('generate')"
                       x-text="steps().generate === 'done' ? generatedSummary() : steps().generate === 'todo' ? 'After validation' : 'Choose the bureaus'"></span>
             <span x-text="isOpen('generate') ? '▾' : '▸'"></span></span></div>
@@ -405,7 +405,7 @@
       <!-- ===================== 6 files -->
       <section class="panel flush step-panel" id="step-files" :class="steps().files">
         <div class="panel-head clickable" @click="toggle('files')">
-          <h2><span class="step-no" x-text="steps().files === 'done' ? '✓' : '6'"></span> Files</h2>
+          <h2><span class="step-no" x-text="stepNo('files')"></span> Files</h2>
           <span><span class="muted" x-show="!isOpen('files')" x-text="{ todo: 'After generation', running: 'Generating…',
               failed: 'Generation failed', done: b.generations.filter((g) => g.status === 'SUCCEEDED').length + ' bureau file(s) ready' }[steps().files]"></span>
             <span x-text="isOpen('files') ? '▾' : '▸'"></span></span></div>

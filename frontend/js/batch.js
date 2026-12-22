@@ -7,8 +7,12 @@ const ADJ_STATUS = {
   WILL_APPLY: ["Will apply", "b-DRAFT"], WAITING: ["Waiting for validation", "b-PENDING"],
   APPLIED: ["Applied", "b-SUCCEEDED"], NOT_FOUND: ["Not found", "b-WARN"], REMOVED: ["Removed", "b-CANCELLED"],
 };
+// Owner 2026-12-21: uploading is not a step of the request (Uploads page). "upload" is listed only while a type of
+// the request is still on the source views and so needs its own workbook (Admin settings, data source).
 const STEPS = [["create", "Create"], ["upload", "Upload & check"], ["exceptions", "Exceptions"],
                ["validate", "Validate"], ["generate", "Generate"], ["files", "Files"]];
+const needsUploadStep = (inputs) => (inputs || []).some((i) => i.needs_workbook);
+const stepList = (inputs) => STEPS.filter(([k]) => k !== "upload" || needsUploadStep(inputs));
 const ACTIVE = ["PENDING", "RUNNING"];
 
 // Reporting dates (business rule): the 9th W1, 16th W2, 23rd W3, the last day of the month ME; other days have none.
@@ -25,7 +29,8 @@ function requestSteps(b, inputs) {
   state.create = "done";
   const rows = b.rows, gens = b.generations || [];
   const draft = rows.some((r) => r.status === "DRAFT");
-  if (rows.every((r) => r.status === "CANCELLED")) return { ...state, upload: "failed" };     // discarded
+  if (rows.every((r) => r.status === "CANCELLED"))                                          // discarded
+    return { ...state, [needsUploadStep(inputs) ? "upload" : "exceptions"]: "failed" };
   const loaded = (inputs || []).every((i) => !i.needs_workbook || i.latest?.status === "LOADED");
   if (draft) {
     state.upload = loaded ? "done" : "current";
@@ -102,8 +107,12 @@ if (typeof document !== "undefined") document.addEventListener("alpine:init", ()
     steps() { return requestSteps(this.b, this.inputs); },
     current() {
       const s = this.steps();
-      return (STEPS.find(([k]) => ["current", "running", "failed"].includes(s[k])) || STEPS[STEPS.length - 1])[0];
+      const list = stepList(this.inputs);
+      return (list.find(([k]) => ["current", "running", "failed"].includes(s[k])) || list[list.length - 1])[0];
     },
+    stepList() { return stepList(this.inputs); },
+    hasUploadStep() { return needsUploadStep(this.inputs); },
+    stepNo(key) { return this.steps()[key] === "done" ? "✓" : String(this.stepList().findIndex(([k]) => k === key) + 1); },
     isOpen(step) { return this.open[step] ?? step === this.current(); },
     toggle(step) { this.open[step] = !this.isOpen(step); },
     show(step) { this.open[step] = true; this.$nextTick(() => document.getElementById("step-" + step)?.scrollIntoView({ behavior: "smooth" })); },
@@ -217,4 +226,4 @@ if (typeof document !== "undefined") document.addEventListener("alpine:init", ()
   }));
 });
 
-if (typeof module !== "undefined") module.exports = { requestSteps, STEPS };
+if (typeof module !== "undefined") module.exports = { requestSteps, STEPS, stepList };
