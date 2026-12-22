@@ -21,6 +21,7 @@ document.addEventListener("alpine:init", () => {
     timer: null,
     preview: null,          // {counts, changes, changes_total, warnings, items} while waiting for confirmation
     dqTab: 0,               // Data quality warnings: one check at a time (owner 2026-12-22)
+    pageTab: "",            // the page's sections, one tab each (owner 2026-12-22); "" = the first shown
     marker: "",
     token: null,
     deciding: false,
@@ -35,6 +36,28 @@ document.addEventListener("alpine:init", () => {
     },
 
     waiting() { return this.u && this.u.stage === "WAITING"; },
+    // The sections under the top panel, one tab each, only those that apply: while reviewing the preview's warnings,
+    // changes and new records; after saving what the save left out; the upload checks' issues when there are any.
+    pageTabs() {
+      const p = this.waiting() ? this.preview : null;
+      const tabs = [];
+      if (p?.quality) tabs.push({ id: "warnings", label: "Warnings", count: p.quality.total, tone: "b-WARN" });
+      if (p) {
+        tabs.push({ id: "changes", label: "Changes", count: this.edits().length, tone: "b-PENDING" });
+        tabs.push({ id: "new", label: "New records",
+                    count: this.added("dm_sanction").length + this.added("dm_sanction_account").length, tone: "b-PENDING" });
+      }
+      if ((this.u?.save_items || []).length)
+        tabs.push({ id: "notsaved", label: "Not saved", count: this.u.save_items.length, tone: "b-FAILED" });
+      if ((this.u?.all_issues || []).length)
+        tabs.push({ id: "issues", label: "Upload issues", count: this.u.all_issues.length,
+                    tone: this.u.dq_errors ? "b-FAILED" : "b-WARN" });
+      return tabs;
+    },
+    currentTab() {
+      const tabs = this.pageTabs();
+      return tabs.some((t) => t.id === this.pageTab) ? this.pageTab : (tabs[0]?.id || "");
+    },
     reviewing() { return this.waiting() && this.preview && !this.deciding; },
     entity(e) { return ENTITY_LABELS[e] || e; },
     added(kind) { return (this.preview?.changes || []).filter((c) => c.kind === "ADDED" && c.entity === kind); },
