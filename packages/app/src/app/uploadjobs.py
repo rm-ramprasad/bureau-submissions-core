@@ -176,15 +176,17 @@ QUALITY_TYPES = {"COMMERCIAL"}  # as the Data quality page (owner 2026-12-10: Co
 def preview_upload(engine: Engine, row: Any) -> dict[str, Any]:
     """What saving one loaded upload (its staging rows) in the customer tables would change, compared with them now.
     Nothing is saved. Raises UploadConflict when the upload cannot be saved at all (the reason in plain words)."""
+    from time import monotonic
+
     from canonical.master.apply import preview_upload as preview_changes
     from sources.master_load import gated_inputs, with_held
-    from sources.quality import upload_findings
 
+    t0 = monotonic()
     sanctions, accounts, held = gated_inputs(engine, row.submission_type, row.load_id)
+    t1 = monotonic()
     res = with_held(preview_changes(engine, row.tenant_id, row.load_id, sanctions, accounts), held)
-    findings = None
-    if str(row.submission_type).upper() in QUALITY_TYPES:  # the Data quality page's checks, on this upload
-        findings = upload_findings(engine, row.tenant_id, row.submission_type, row.load_id, sanctions, accounts)
+    log.info("upload %s preview: read %.1fs, compare %.1fs (%d sanctions, %d accounts)", row.load_id, t1 - t0,
+             monotonic() - t1, len(sanctions), len(accounts))  # fmt: skip
     changes = [{"kind": c.kind, "entity": c.entity, "key": c.key, "field": c.field, "old": _plain(c.old),
                 "new": _plain(c.new)} for c in res.preview[:PREVIEW_ROWS]]  # fmt: skip
     return {
@@ -202,8 +204,25 @@ def preview_upload(engine: Engine, row: Any) -> dict[str, Any]:
         "changes_total": len(res.preview),
         "warnings": res.warnings,
         "items": res.items,
-        "findings": findings,  # sources.quality.UploadFindings (the API shows them); None: no checks for the type
     }
+
+
+def preview_quality(engine: Engine, row: Any) -> Any:
+    """The Data quality page's checks on this upload (a trial save, rolled back): sources.quality.UploadFindings, or
+    None when the type has no such checks. Asked for apart from the preview (owner 2026-12-22: the review shows at
+    once, the warnings follow when ready)."""
+    from time import monotonic
+
+    from sources.master_load import gated_inputs
+    from sources.quality import upload_findings
+
+    if str(row.submission_type).upper() not in QUALITY_TYPES:
+        return None
+    t0 = monotonic()
+    sanctions, accounts, _held = gated_inputs(engine, row.submission_type, row.load_id)
+    out = upload_findings(engine, row.tenant_id, row.submission_type, row.load_id, sanctions, accounts)
+    log.info("upload %s quality checks: %.1fs", row.load_id, monotonic() - t0)
+    return out
 
 
 # ---------------------------------------------------------------- confirm / discard (owner 2026-12-01)

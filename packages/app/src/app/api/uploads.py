@@ -5,6 +5,7 @@ nothing blocks and the type is on the customer tables (Admin page, data source),
 Requests of such a type then need no workbook of their own; types on the source views keep the in-request upload.
 
 Routes on the API blueprint: GET /api/uploads, GET /api/uploads/<load_id>, GET /api/uploads/<load_id>/preview,
+GET /api/uploads/<load_id>/preview/quality,
 POST /api/uploads/<submission_type>, POST /api/uploads/<load_id>/confirm, POST /api/uploads/<load_id>/discard.
 
 An upload of a type on the customer tables is saved only when its uploader confirms the preview (owner 2026-12-01).
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
+from typing import Any
 
 from flask import jsonify, request
 from sqlalchemy import func, select
@@ -31,6 +33,7 @@ from app.uploadjobs import (
     confirm_upload,
     discard_upload,
     interrupted,
+    preview_quality,
     preview_upload,
     process_upload,
     record_upload,
@@ -136,6 +139,37 @@ def upload_preview(load_id: int):
     the customer tables now. Nothing is saved. Only for a loaded upload of a type on the customer tables."""
     from canonical.master.apply import UploadConflict
 
+    s, tenant_id, row = _previewable(load_id)
+    marker = change_marker(s.engine, tenant_id)  # before comparing: a save after this point refuses the confirm
+    try:
+        preview = preview_upload(s.engine, row)
+    except UploadConflict as exc:
+        fail(f"This upload cannot be saved: {exc}", 409)
+    return jsonify(load_id=load_id, preview=preview, marker=marker)
+
+
+@bp.get("/uploads/<int:load_id>/preview/quality")
+def upload_preview_quality(load_id: int):
+    """The Data quality page's checks on this upload, for the review screen's Warnings tab: {quality: {checks, total}}
+    or {quality: null} when the type has none. Nothing is saved."""
+    from canonical.master.apply import UploadConflict
+
+    s, _tenant_id, row = _previewable(load_id)
+    try:
+        found = preview_quality(s.engine, row)
+    except UploadConflict as exc:
+        fail(f"This upload cannot be saved: {exc}", 409)
+    if found is None:
+        return jsonify(load_id=load_id, quality=None)
+    from app.api.quality import checks_json
+
+    checks = checks_json(s.engine, row.submission_type, found.same_borrower, found.duplicate_guarantors,
+                         found.relationship_not_allowed)  # fmt: skip
+    return jsonify(load_id=load_id, quality={"checks": checks, "total": sum(c["count"] for c in checks)})
+
+
+def _previewable(load_id: int) -> tuple[Any, str, Any]:
+    """The service, tenant and upload row for a preview; fails unless loaded and on the customer tables."""
     s = svc()
     tenant_id = _tenant(request.args.get("tenant_id"))
     with s.engine.connect() as conn:
@@ -148,19 +182,7 @@ def upload_preview(load_id: int):
     if data_source(s.engine, tenant_id, row.submission_type) != "master":
         fail(f"{row.submission_type.title()} is on the source views (Admin page, data source): its uploads are not "
              "saved in the customer tables.", 409)  # fmt: skip
-    marker = change_marker(s.engine, tenant_id)  # before comparing: a save after this point refuses the confirm
-    try:
-        preview = preview_upload(s.engine, row)
-    except UploadConflict as exc:
-        fail(f"This upload cannot be saved: {exc}", 409)
-    found = preview.pop("findings")
-    if found is not None:
-        from app.api.quality import checks_json
-
-        checks = checks_json(s.engine, row.submission_type, found.same_borrower, found.duplicate_guarantors,
-                             found.relationship_not_allowed)  # fmt: skip
-        preview["quality"] = {"checks": checks, "total": sum(c["count"] for c in checks)}
-    return jsonify(load_id=load_id, preview=preview, marker=marker)
+    return s, tenant_id, row
 
 
 @bp.post("/uploads/<int:load_id>/confirm")

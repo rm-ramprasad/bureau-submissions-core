@@ -439,6 +439,8 @@ def test_a_consumer_preview_has_no_data_quality_section(api, engine):
     _, data = upload_page(api, GOOD)
     status, body = api.get(f"/uploads/{data['upload']['load_id']}/preview", tenant_id="nbfc_001")
     assert status == 200 and "quality" not in body["preview"] and "findings" not in body["preview"]
+    status, body = api.get(f"/uploads/{data['upload']['load_id']}/preview/quality", tenant_id="nbfc_001")
+    assert status == 200 and body["quality"] is None
 
 
 def test_the_preview_shows_the_data_quality_checks_for_the_upload(api, engine, monkeypatch):
@@ -453,13 +455,10 @@ def test_the_preview_shows_the_data_quality_checks_for_the_upload(api, engine, m
     _, data = upload_page(api, GOOD)
     ref = SanctionRef(7, "500/2025-26", "ORANGE RETAIL", "Commercial.xlsx", dt(2026, 12, 21))
     dup = SanctionFinding(ref, "GS", "Guarantor listed more than once", "Ravi ABCPR1234F", "2 GS rows; keep one.")
-    monkeypatch.setattr(U, "preview_upload", lambda engine, row: {
-        "counts": {}, "changes": [], "changes_total": 0, "warnings": [], "items": [],
-        "findings": UploadFindings(duplicate_guarantors=[dup]),
-    })  # fmt: skip
-    status, body = api.get(f"/uploads/{data['upload']['load_id']}/preview", tenant_id="nbfc_001")
+    monkeypatch.setattr(U, "preview_quality", lambda engine, row: UploadFindings(duplicate_guarantors=[dup]))
+    status, body = api.get(f"/uploads/{data['upload']['load_id']}/preview/quality", tenant_id="nbfc_001")
     assert status == 200, body
-    quality = body["preview"]["quality"]
+    quality = body["quality"]
     assert quality["total"] == 1
     assert [(c["code"], c["count"]) for c in quality["checks"]] == [
         ("SAME_BORROWER", 0), ("DUPLICATE_GUARANTOR", 1), ("RELATIONSHIP_NOT_ALLOWED", 0),
@@ -603,7 +602,7 @@ def test_issue_titles_drop_the_row_and_its_record():
 def test_a_commercial_preview_runs_the_data_quality_checks_on_the_upload(engine, monkeypatch):
     from types import SimpleNamespace
 
-    from app.uploadjobs import preview_upload
+    from app.uploadjobs import preview_quality, preview_upload
     from canonical.master.apply import PersonIn, SanctionIn
     from sources import master_load
 
@@ -613,8 +612,8 @@ def test_a_commercial_preview_runs_the_data_quality_checks_on_the_upload(engine,
     monkeypatch.setattr(master_load, "master_inputs", lambda *_a: ([new], []))
     row = SimpleNamespace(tenant_id="nbfc_001", submission_type="COMMERCIAL", load_id=1)
     out = preview_upload(engine, row)
-    assert out["counts"]["sanctions_added"] == 1
-    (dup,) = out["findings"].duplicate_guarantors
+    assert out["counts"]["sanctions_added"] == 1 and "findings" not in out
+    (dup,) = preview_quality(engine, row).duplicate_guarantors
     assert dup.sanction.reference == "500/2025-26"
 
 
