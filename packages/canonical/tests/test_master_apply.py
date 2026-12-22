@@ -281,3 +281,31 @@ def test_a_preview_of_an_unchanged_upload_is_empty(eng) -> None:
 def test_a_preview_links_a_new_account_to_a_new_sanction(eng) -> None:
     p = preview_upload(eng, T, 1, [_acme()], [_acc(), _acc("A9", ref="SR/9")], now=NOW)
     assert p.accounts_added == 1 and [i["code"] for i in p.items] == ["NO_BORROWER"]
+
+
+def test_rs_ss_and_gs_in_another_order_are_unchanged(eng) -> None:
+    """Owner 2026-12-22: RS, SS (and GS, 2026-12-10) are order free; only values count. The rows' Excel place
+    (seq, the RS-/GS- related_key) moving is no change, and the saved order stays."""
+    s1, s2 = {"security_value": Decimal("55000000.00"), "security_type": "AR"}, {"security_value": Decimal("27500000.00"),
+                                                                                  "security_type": "AR"}  # fmt: skip
+    r1, r2 = {"related_key": "RS-SR/1-2", "full_name": "Meena"}, {"related_key": "RS-SR/1-3", "full_name": "Ravi"}
+    g1, g2 = {"related_key": "GS-SR/1-2", "full_name": "Kumar"}, {"related_key": "GS-SR/1-3", "full_name": "Arun"}
+    person = PersonIn("ENTITY", {"full_name": "Acme Traders"})
+    apply_upload(eng, T, 1, [SanctionIn("SR/1", person, guarantors=[g1, g2], relationships=[r1, r2],
+                                        securities=[s1, s2])], now=NOW)  # fmt: skip
+    moved = SanctionIn("SR/1", person, securities=[s2, s1],
+                       relationships=[{**r2, "related_key": "RS-SR/1-2"}, {**r1, "related_key": "RS-SR/1-3"}],
+                       guarantors=[{**g2, "related_key": "GS-SR/1-2"}, {**g1, "related_key": "GS-SR/1-3"}])  # fmt: skip
+    preview = preview_upload(eng, T, 2, [moved], now=NOW)
+    assert (preview.sanctions_updated, preview.sanctions_unchanged, preview.preview) == (0, 1, [])
+    r = apply_upload(eng, T, 2, [moved], now=NOW)
+    assert (r.sanctions_updated, r.sanctions_unchanged, r.changes) == (0, 1, 0)
+    assert [x.security_value for x in _all(eng, dm_sanction_security)] == [
+        Decimal("55000000.00"),
+        Decimal("27500000.00"),
+    ]
+    changed = replace(moved, securities=[s2, {**s1, "security_value": Decimal("60000000.00")}])
+    r = apply_upload(eng, T, 3, [changed], now=NOW)
+    assert r.sanctions_updated == 1  # a value changed: the list is replaced
+    assert sorted(x.security_value for x in _all(eng, dm_sanction_security)) == [Decimal("27500000.00"),
+                                                                                Decimal("60000000.00")]  # fmt: skip
