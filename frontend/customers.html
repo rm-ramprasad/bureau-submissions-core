@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Customers · Open Terrace Analytics</title>
+  <title>Sanctions · Open Terrace Analytics</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="app.css">
   <script defer src="vendor/oidc-client-ts.min.js"></script>
@@ -11,11 +11,11 @@
   <script defer src="js/customers.js"></script>
   <script defer src="vendor/alpine.min.js"></script>
 </head>
-<body data-nav="customers" data-crumb="Customers">
+<body data-nav="customers" data-crumb="Sanctions">
 <main class="content" x-data="customersPage">
   <div class="page-head">
     <div>
-      <h1>Customers</h1>
+      <h1>Sanctions</h1>
       <p class="subtitle">What the customer tables hold after the uploads were saved: one row per sanction. Open one
         to see its borrower, co-borrowers, contact details, loan accounts and what each upload changed. To correct a
         record, upload a workbook with the corrected rows on the Uploads page.</p>
@@ -54,7 +54,7 @@
       </tbody>
     </table></div>
     <div class="panel-body muted" x-show="data && !data.customers.length"
-         x-text="data?.q ? 'No customer record matches the search.' : 'No customer records yet: they appear once an upload is confirmed and saved.'"></div>
+         x-text="data?.q ? 'No sanction matches the search.' : 'No sanctions yet: they appear once an upload is confirmed and saved.'"></div>
     <div class="panel-body row" x-show="pages() > 1">
       <button type="button" class="secondary" :disabled="busy || data.page <= 1" @click="search(data.page - 1)">‹ Previous</button>
       <span class="muted" x-text="`Page ${data?.page} of ${pages()}`"></span>
