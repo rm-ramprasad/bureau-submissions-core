@@ -21,6 +21,7 @@ every write left out: new rows get placeholder ids, and the result lists each ch
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -55,6 +56,12 @@ _SYSTEM = {
     "holder_seq",
     "sanction_ref_key",
 }
+
+
+# Lists whose order on the sheet does not matter (owner 2026-12-10 GS, 2026-12-22 RS and SS): only the values count.
+# seq is the row's place; related_key holds the Excel row (RS-<ref>-<row>), so a moved row would look new.
+ORDER_FREE = {"dm_sanction_guarantor", "dm_sanction_relationship", "dm_sanction_security"}
+ORDER_FREE_IGNORED = {"seq", "related_key"}
 
 
 def _fields(table: Table, *keys: str) -> tuple[str, ...]:
@@ -320,6 +327,10 @@ class _Applier:
         old = tuple(sorted((tuple(r) for r in self.conn.execute(query)), key=lambda t: t[:2]))
         if old == tuple(sorted(new, key=lambda t: t[:2])):
             return False
+        if table.name in ORDER_FREE:  # the same rows in another order: unchanged, the saved order stays
+            keep = [i for i, c in enumerate(cols) if c not in ORDER_FREE_IGNORED]
+            if Counter(tuple(r[i] for i in keep) for r in old) == Counter(tuple(r[i] for i in keep) for r in new):
+                return False
         if old:
             self.result.clearable += 1
             if not new:
