@@ -28,6 +28,7 @@ def test_the_page_lists_one_pan_with_differing_details_and_names_the_codes(engin
     status, data = make_api().get("/data-quality", tenant_id="nbfc_001", type="COMMERCIAL")
     assert status == 200, data
     check, dup, rel = data["checks"]
+    assert [c["tab"] for c in data["checks"]] == ["Same borrower", "Guarantor twice", "Relationship not allowed"]
     assert (check["code"], check["kind"], check["count"]) == ("SAME_BORROWER", "borrower", 1)
     assert [(c["code"], c["kind"], c["count"]) for c in (dup, rel)] == [
         ("DUPLICATE_GUARANTOR", "sanction", 0), ("RELATIONSHIP_NOT_ALLOWED", "sanction", 0),

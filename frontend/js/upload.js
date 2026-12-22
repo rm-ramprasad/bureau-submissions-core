@@ -20,6 +20,7 @@ document.addEventListener("alpine:init", () => {
     severity: "",
     timer: null,
     preview: null,          // {counts, changes, changes_total, warnings, items} while waiting for confirmation
+    dqTab: 0,               // Data quality warnings: one check at a time (owner 2026-12-22)
     marker: "",
     token: null,
     deciding: false,
@@ -59,6 +60,7 @@ document.addEventListener("alpine:init", () => {
                     5 * 60 * 1000);   // fresh for the discard sent when the page is left
         const out = await Api.get(`/uploads/${id}/preview`, { tenant_id: this.$store.app.tenant || "" });
         this.preview = out.preview;
+        this.dqTab = Math.max(0, (out.preview.quality?.checks || []).findIndex((c) => c.count));
         this.marker = out.marker;
       } catch (e) { App.error(e); }
     },

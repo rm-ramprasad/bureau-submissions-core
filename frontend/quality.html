@@ -24,8 +24,15 @@
 
   <div class="panel panel-body muted" x-show="loading">Checking the customer data…</div>
 
-  <template x-for="c in checks" :key="c.code">
-    <div>
+  <div class="segmented dq-tabs" x-show="checks.length">
+    <template x-for="(c, i) in checks" :key="c.code">
+      <a href="#" :class="tab === i && 'on'" @click.prevent="tab = i">
+        <span x-text="c.tab"></span> <span class="badge" :class="c.count ? 'b-WARN' : 'b-SUCCEEDED'" x-text="c.count"></span></a>
+    </template>
+  </div>
+
+  <template x-for="(c, i) in checks" :key="c.code">
+    <div x-show="tab === i">
       <div class="panel">
         <div class="panel-head"><h2 x-text="c.title"></h2>
           <span class="badge" :class="c.count ? 'b-WARN' : 'b-SUCCEEDED'" x-text="c.count ? c.count + ' to fix' : 'None'"></span></div>

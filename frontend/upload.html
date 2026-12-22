@@ -64,9 +64,16 @@
                   file is saved, for the sanctions in it. Warnings only: you can still save. To fix them, correct the
                   workbook and upload it again (Discard first).</p>
                 <p class="muted" x-show="!preview.quality.total">No data quality warnings for the sanctions in this file.</p>
-                <template x-for="c in preview.quality.checks.filter((x) => x.count)" :key="c.code">
-                  <div class="dq-preview">
-                    <h3 x-text="`${c.title} (${c.count})`"></h3>
+                <div class="segmented dq-tabs" x-show="preview.quality.total">
+                  <template x-for="(c, i) in preview.quality.checks" :key="c.code">
+                    <a href="#" :class="dqTab === i && 'on'" @click.prevent="dqTab = i">
+                      <span x-text="c.tab"></span> <span class="badge" :class="c.count ? 'b-WARN' : 'b-SUCCEEDED'" x-text="c.count"></span></a>
+                  </template>
+                </div>
+                <template x-for="(c, i) in preview.quality.checks" :key="c.code">
+                  <div class="dq-preview" x-show="preview.quality.total && dqTab === i">
+                    <h3 x-text="c.title"></h3>
+                    <p class="muted" x-show="!c.count">Nothing to check here.</p>
                     <p class="hint" x-text="c.help"></p>
                     <template x-if="c.kind === 'sanction'">
                       <div class="table-wrap"><table class="dq-table">
