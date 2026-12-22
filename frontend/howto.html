@@ -18,42 +18,60 @@
     </div>
   </div>
 
-  <!-- ===================== the steps (details folded) -->
+  <!-- ===================== keeping the data current (separate from requests) -->
   <div class="panel">
+    <h2>Keep the sanction data up to date <span class="muted">(any time, not part of a request)</span></h2>
+    <ol class="flow">
+      <li><div class="flow-step"><span class="flow-no">A</span><strong>Upload</strong>
+        <span>On <a href="uploads.html">Uploads</a>, upload the workbook with new or changed sanctions.</span>
+        <details><summary>More detail</summary><ul>
+          <li>Each row is checked as it is read.</li>
+          <li>A key problem holds back only that sanction, with the fix to make.</li></ul></details></div></li>
+      <li><div class="flow-step"><span class="flow-no">B</span><strong>Review and confirm</strong>
+        <span>Check the tabs, then <b>Confirm and save</b>. Nothing is saved before that.</span>
+        <details><summary>More detail</summary><ul>
+          <li><b>Warnings</b>, <b>Changes</b>, <b>New records</b>, <b>Not saved</b>, <b>Upload issues</b>.</li>
+          <li>Leaving the page discards the upload.</li></ul></details></div></li>
+      <li><div class="flow-step"><span class="flow-no">C</span><strong>Check</strong>
+        <span>See what is saved on <a href="customers.html">Sanctions</a> and <a href="quality.html">Data quality</a>.</span>
+        <details><summary>More detail</summary><ul>
+          <li>Fix in the workbook and upload again.</li>
+          <li>Requests always use what is saved at that moment.</li></ul></details></div></li>
+    </ol>
+  </div>
+
+  <!-- ===================== the request (details folded) -->
+  <div class="panel">
+    <h2>Submit to the bureaus</h2>
     <ol class="flow">
       <li><div class="flow-step"><span class="flow-no">1</span><strong>Create</strong>
         <span>Pick the as-of date and the type.</span>
         <details><summary>More detail</summary><ul>
           <li>Only reporting dates: the 9th, 16th, 23rd and month end.</li>
           <li>Choose DL, DC, AH or RR only for a special file.</li></ul></details></div></li>
-      <li><div class="flow-step"><span class="flow-no">2</span><strong>Upload</strong>
-        <span>Upload the workbook. Fix anything marked <b>Blocks</b>.</span>
-        <details><summary>More detail</summary><ul>
-          <li><b>Blocks</b>: fix the workbook and upload it again.</li>
-          <li><b>Note</b>: worth a look; it doesn't stop you.</li></ul></details></div></li>
-      <li><div class="flow-step"><span class="flow-no">3</span><strong>Exceptions</strong>
+      <li><div class="flow-step"><span class="flow-no">2</span><strong>Exceptions</strong>
         <span>Optional: exclude or override. Then submit.</span>
         <details><summary>More detail</summary><ul>
           <li>Give each exception a reason.</li>
-          <li>Submitting locks the workbook and the exceptions.</li></ul></details></div></li>
-      <li><div class="flow-step"><span class="flow-no">4</span><strong>Validate</strong>
+          <li>Submitting locks the exceptions.</li></ul></details></div></li>
+      <li><div class="flow-step"><span class="flow-no">3</span><strong>Validate</strong>
         <span>Every record is checked. Review the results.</span>
         <details><summary>More detail</summary><ul>
           <li>Open a category, then <b>View</b>, to see the loans.</li>
           <li><b>Download CSV</b> for the operations team.</li></ul></details></div></li>
-      <li><div class="flow-step"><span class="flow-no">5</span><strong>Generate</strong>
+      <li><div class="flow-step"><span class="flow-no">4</span><strong>Generate</strong>
         <span>Pick the bureaus. <b>Once</b> per validation.</span>
         <details><summary>More detail</summary><ul>
           <li>Choose every bureau you need now.</li>
           <li>To make the files again, create a new request.</li></ul></details></div></li>
-      <li><div class="flow-step"><span class="flow-no">6</span><strong>Files</strong>
+      <li><div class="flow-step"><span class="flow-no">5</span><strong>Files</strong>
         <span>Download and upload each to its bureau.</span>
         <details><summary>More detail</summary><ul>
           <li>Bureau file, bureau Excel (consumer), review Excel.</li>
           <li>Also under <a href="files.html">Submitted files</a>.</li></ul></details></div></li>
     </ol>
     <p class="flow-loop"><span aria-hidden="true">↺</span> <strong>Need to fix something or make the files again?</strong>
-      Correct the data, then <a href="batch.html">create a new request</a>.</p>
+      Correct the data on <a href="uploads.html">Uploads</a>, then <a href="batch.html">create a new request</a>.</p>
   </div>
 
   <div class="grid two">
@@ -62,7 +80,7 @@
       <h2>Where is my request?</h2>
       <table class="howto-table">
         <tbody>
-          <tr><td><span class="badge s-AWAITING_EXCEPTIONS">Awaiting exceptions</span></td><td>Draft: upload and submit.</td></tr>
+          <tr><td><span class="badge s-AWAITING_EXCEPTIONS">Awaiting exceptions</span></td><td>Draft: add exceptions (optional) and submit.</td></tr>
           <tr><td><span class="badge s-IN_PROGRESS">In progress</span></td><td>Running: wait a few minutes.</td></tr>
           <tr><td><span class="badge s-VALIDATED">Validated, files pending</span></td><td>Review, then generate.</td></tr>
           <tr><td><span class="badge s-COMPLETED">Completed</span></td><td>Files ready to download.</td></tr>
@@ -89,6 +107,7 @@
     <dl class="glossary">
       <dt>As-of date</dt><dd>The date the reported data refers to.</dd>
       <dt>Reporting cycle</dt><dd>W1 / W2 / W3 / ME follow the date (9th, 16th, 23rd, month end); DL, DC, AH, RR are chosen for special files.</dd>
+      <dt>Sanction</dt><dd>One sanction reference with its borrower, addresses, relationships, guarantors and securities; its loan accounts come from the LMS.</dd>
       <dt>Finding</dt><dd>One issue in one record, with its effect on the file.</dd>
       <dt>Bureau file</dt><dd>The file for one bureau (CIBIL, Experian, Equifax, CRIF High Mark).</dd>
       <dt>Consumer / Commercial</dt><dd>Loans to individuals / to businesses: separate files and rules.</dd>
