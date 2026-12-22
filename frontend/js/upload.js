@@ -19,7 +19,9 @@ document.addEventListener("alpine:init", () => {
     u: null,
     severity: "",
     timer: null,
-    preview: null,          // {counts, changes, changes_total, warnings, items} while waiting for confirmation
+    preview: null,
+    preparing: false,       // the preview is being worked out
+    qualityLoading: false,  // the warnings (Data quality checks) are still being worked out          // {counts, changes, changes_total, warnings, items} while waiting for confirmation
     dqTab: 0,               // Data quality warnings: one check at a time (owner 2026-12-22)
     pageTab: "",            // the page's sections, one tab each (owner 2026-12-22); "" = the first shown
     marker: "",
@@ -42,6 +44,7 @@ document.addEventListener("alpine:init", () => {
       const p = this.waiting() ? this.preview : null;
       const tabs = [];
       if (p?.quality) tabs.push({ id: "warnings", label: "Warnings", count: p.quality.total, tone: "b-WARN" });
+      else if (p && this.qualityLoading) tabs.push({ id: "warnings", label: "Warnings", count: "…", tone: "b-PENDING" });
       if (p) {
         tabs.push({ id: "changes", label: "Changes", count: this.edits().length, tone: "b-PENDING" });
         tabs.push({ id: "new", label: "New records",
@@ -81,11 +84,19 @@ document.addEventListener("alpine:init", () => {
         this.token = await Auth.token();
         setInterval(async () => { try { this.token = await Auth.token(); } catch (e) { /* keep the last one */ } },
                     5 * 60 * 1000);   // fresh for the discard sent when the page is left
-        const out = await Api.get(`/uploads/${id}/preview`, { tenant_id: this.$store.app.tenant || "" });
+        this.preparing = true;
+        const args = { tenant_id: this.$store.app.tenant || "" };
+        // The warnings take longer (a trial save): asked for at the same time, shown when ready (owner 2026-12-22).
+        this.qualityLoading = true;
+        Api.get(`/uploads/${id}/preview/quality`, args).then((q) => {
+          if (!this.preview) return;
+          this.preview = { ...this.preview, quality: q.quality };
+          this.dqTab = Math.max(0, (q.quality?.checks || []).findIndex((c) => c.count));
+        }).catch((e) => App.error(e)).finally(() => { this.qualityLoading = false; });
+        const out = await Api.get(`/uploads/${id}/preview`, args);
         this.preview = out.preview;
-        this.dqTab = Math.max(0, (out.preview.quality?.checks || []).findIndex((c) => c.count));
         this.marker = out.marker;
-      } catch (e) { App.error(e); }
+      } catch (e) { App.error(e); } finally { this.preparing = false; }
     },
 
     async decide(action) {

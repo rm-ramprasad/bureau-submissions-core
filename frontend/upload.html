@@ -27,7 +27,8 @@
       <!-- ---------------------------------------------------------------- review before saving (owner 2026-12-01) -->
       <div class="panel" x-show="reviewNote"><div class="panel-body error" x-text="reviewNote"></div></div>
       <div class="panel" x-show="waiting() && !preview && !reviewNote">
-        <div class="panel-body muted" x-text="`Waiting for ${u.loaded_by} to confirm what this upload changes.`"></div>
+        <div class="panel-body muted" x-text="preparing ? 'Preparing the review: comparing this upload with what is saved…'
+            : `Waiting for ${u.loaded_by} to confirm what this upload changes.`"></div>
       </div>
       <template x-if="waiting() && preview">
         <div>
@@ -95,6 +96,9 @@
 
       <template x-if="waiting() && preview">
         <div>
+          <div class="panel" x-show="!preview.quality && qualityLoading && currentTab() === 'warnings'">
+            <div class="panel-body muted">Running the data quality checks on this upload… The other tabs are ready.</div>
+          </div>
           <template x-if="preview.quality">
             <div class="panel" x-show="currentTab() === 'warnings'">
               <div class="panel-head"><h2>Data quality warnings</h2>
