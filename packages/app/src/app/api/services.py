@@ -28,7 +28,6 @@ class ApiServices:
     snapshots: SnapshotRepository
     adjustments: AdjustmentRepository
     tenant: str | None = None  # the one NBFC this deployment serves; None = all (tests)
-    require_inputs: bool = True  # submit needs a loaded input workbook per type
 
     @classmethod
     def build(
@@ -39,7 +38,6 @@ class ApiServices:
         exports: Exports | None = None,
         *,
         tenant: str | None = None,
-        require_inputs: bool = True,
     ) -> ApiServices:
         return cls(
             engine=engine,
@@ -52,5 +50,4 @@ class ApiServices:
             snapshots=SnapshotRepository(engine),
             adjustments=AdjustmentRepository(engine),
             tenant=tenant,
-            require_inputs=require_inputs,
         )

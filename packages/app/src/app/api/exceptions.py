@@ -231,23 +231,9 @@ def remove_adjustment(batch_id: str, adjustment_id: int):
 
 @bp.post("/batches/<batch_id>/submit")
 def submit_request(batch_id: str):
-    """Step 3: lock the exceptions and input workbooks and queue the validation (DRAFT -> PENDING)."""
-    from app.api.inputs import missing_workbooks
-
+    """Step 3: lock the exceptions and queue the validation (DRAFT -> PENDING)."""
     s = svc()
     rows, _ = _request_row(batch_id)
-    missing = s.require_inputs and missing_workbooks(
-        s.engine,
-        batch_id,
-        [r.submission_type.value for r in rows if r.status is RequestStatus.DRAFT],
-        rows[0].tenant_id,
-    )
-    if missing:
-        fail(
-            f"Upload an input workbook that loads and passes the blocking data-quality checks first: "
-            f"{', '.join(t.title() for t in missing)}.",
-            409,
-        )
     try:
         s.requests.submit_draft(batch_id)
     except InvalidTransitionError as exc:

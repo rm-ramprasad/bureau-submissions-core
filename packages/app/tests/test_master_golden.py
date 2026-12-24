@@ -28,7 +28,7 @@ from app.validation.run import store_result
 from bureau_core.contract import ValidationResult
 from bureau_core.enums import CREDIT_BUREAUS
 from canonical.master.apply import apply_upload, ref_key
-from canonical.master.tables import dm_sanction, dm_sanction_account
+from canonical.master.tables import dm_sanction
 from canonical.position import POSITION_COLUMNS, VIEW
 from canonical.schema import ENTITY_TABLES, MODEL
 from canonical.snapshot import SnapshotRepository
@@ -507,31 +507,23 @@ def test_records_that_cannot_reach_a_file_are_set_aside(engine):
     )
 
 
-def test_the_pipeline_follows_the_data_source_setting(engine):
-    """Default: the source views. Switched to master on the Admin page: the upload goes into the customer tables
-    first, then the snapshot SQL reads the master + position."""
+def test_the_pipeline_always_uses_the_customer_tables(engine):
+    """ADR 0005 (owner 2026-12-23): no source views as a data source. A request's snapshot SQL reads the customer
+    tables + position; nothing uploaded yet, so nothing selected."""
     from types import SimpleNamespace
 
-    from app.configstore import settings as S
     from app.pipeline.views import ViewsPipeline
 
     batch = keyed_by_number(per_sanction(sanction_terms(golden_json("commercial_nbfc_001")[0])))  # SS per account
     install_keyed_views(engine, batch)
-    install_positions(engine, batch)
     services = SimpleNamespace(app_engine=engine, source_engine=engine)
     tenant = TenantRepository(engine).get("nbfc_001")
     request = SimpleNamespace(submission_type="COMMERCIAL", as_of_date=AS_OF)
-    assert ViewsPipeline._compiled(services, tenant, request, 1).version.startswith("views-")
-    S.put(engine, "nbfc_001", "data_source", {"COMMERCIAL": "master"}, "me")
-    # no workbook of its own (Uploads page): the customer tables as they are; nothing applied yet, so none selected
-    assert ViewsPipeline._compiled(services, tenant, request, None).version.startswith("master-")
-    with engine.connect() as conn:
-        assert conn.execute(select(func.count()).select_from(dm_sanction_account)).scalar_one() == 0
-    compiled = ViewsPipeline._compiled(services, tenant, request, 1)
+    compiled = ViewsPipeline._compiled(services, tenant, request, None)
     assert compiled.version.startswith("master-") and "account_history" not in compiled.sql
-    with engine.connect() as conn:  # sanctions only; the LMS gives the 18 accounts (#120)
-        assert conn.execute(select(func.count()).select_from(dm_sanction_account)).scalar_one() == 0
-        assert conn.execute(select(func.count()).select_from(dm_sanction)).scalar_one() == 17  # B0004: 2 accounts
+    with engine.connect() as conn:
+        assert conn.execute(select(func.count()).select_from(dm_sanction)).scalar_one() == 0
+    load_master(engine, batch)  # what the Uploads page saves, and the LMS position
     result = run_extract(tenant=tenant, compiled=compiled, submission_type="COMMERCIAL", as_of_date=AS_OF,
                          app_engine=engine, source_engine=engine, snapshots=SnapshotRepository(engine), owner="t")  # fmt: skip
     assert result.row_counts["account"] == len(batch["entities"]["account"])

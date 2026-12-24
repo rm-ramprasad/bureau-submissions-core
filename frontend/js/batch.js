@@ -1,5 +1,5 @@
 // One request from start to finish (?id=<batch>[&type=&account=&field=]; no id: create a new one). A stepper shows
-// where it stands: 1 Create · 2 Upload & check · 3 Exceptions · 4 Validate · 5 Generate · 6 Files. The open section is
+// where it stands: 1 Create · 2 Exceptions · 3 Validate · 4 Generate · 5 Files. The open section is
 // the current step; finished steps fold up and can be reopened. Files are generated once per validation.
 // Refreshes every 5 s while something is pending or running.
 const KINDS = { EXCLUDE_ACCOUNT: "Exclude loan", EXCLUDE_CUSTOMER: "Exclude customer", OVERRIDE: "Override" };
@@ -7,12 +7,10 @@ const ADJ_STATUS = {
   WILL_APPLY: ["Will apply", "b-DRAFT"], WAITING: ["Waiting for validation", "b-PENDING"],
   APPLIED: ["Applied", "b-SUCCEEDED"], NOT_FOUND: ["Not found", "b-WARN"], REMOVED: ["Removed", "b-CANCELLED"],
 };
-// Owner 2026-12-21: uploading is not a step of the request (Uploads page). "upload" is listed only while a type of
-// the request is still on the source views and so needs its own workbook (Admin settings, data source).
-const STEPS = [["create", "Create"], ["upload", "Upload & check"], ["exceptions", "Exceptions"],
+// Uploading is not a step of the request (Uploads page, owner 2026-12-21); a request never takes a workbook of its
+// own (ADR 0005: the source views retired as a data source, owner 2026-12-23).
+const STEPS = [["create", "Create"], ["exceptions", "Exceptions"],
                ["validate", "Validate"], ["generate", "Generate"], ["files", "Files"]];
-const needsUploadStep = (inputs) => (inputs || []).some((i) => i.needs_workbook);
-const stepList = (inputs) => STEPS.filter(([k]) => k !== "upload" || needsUploadStep(inputs));
 const ACTIVE = ["PENDING", "RUNNING"];
 
 // Reporting dates (business rule): the 9th W1, 16th W2, 23rd W3, the last day of the month ME; other days have none.
@@ -23,21 +21,19 @@ function cycleOf(y, m, d) {                                  // m: 0-11
 const iso = (y, m, d) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
 // Each step's state from the request: done | current | running | failed | todo. Pure, so it can be tested.
-function requestSteps(b, inputs) {
+function requestSteps(b) {
   const state = Object.fromEntries(STEPS.map(([k]) => [k, "todo"]));
   if (!b) return { ...state, create: "current" };
   state.create = "done";
   const rows = b.rows, gens = b.generations || [];
   const draft = rows.some((r) => r.status === "DRAFT");
   if (rows.every((r) => r.status === "CANCELLED"))                                          // discarded
-    return { ...state, [needsUploadStep(inputs) ? "upload" : "exceptions"]: "failed" };
-  const loaded = (inputs || []).every((i) => !i.needs_workbook || i.latest?.status === "LOADED");
+    return { ...state, exceptions: "failed" };
   if (draft) {
-    state.upload = loaded ? "done" : "current";
-    state.exceptions = loaded ? "current" : "todo";
+    state.exceptions = "current";
     return state;
   }
-  state.upload = state.exceptions = "done";
+  state.exceptions = "done";
   const validated = rows.every((r) => r.status === "SUCCEEDED");
   state.validate = rows.some((r) => ACTIVE.includes(r.status)) ? "running" : validated ? "done" : "failed";
   if (!validated) return state;
@@ -56,10 +52,8 @@ if (typeof document !== "undefined") document.addEventListener("alpine:init", ()
     type: F.param("type"),
     b: null,
     page: null,              // the selected type's exceptions: { row, rows, is_draft, adjustments, ... }
-    inputs: null,            // every type's input workbook: [{ submission_type, needs_workbook, latest }]
     open: {},                // step -> section open (user's choice; the current step opens by default)
     busy: false,
-    file: null,
     history: false,
     form: { as_of_date: "", reporting_cycle: "", submission_types: ["CONSUMER"] },   // NBFC: the deployment's;
                                                                                       // cycle "" = from the date
@@ -86,10 +80,7 @@ if (typeof document !== "undefined") document.addEventListener("alpine:init", ()
         if (b.parent_batch_id) { location.replace(F.url("batch.html", { id: b.parent_batch_id })); return; }
         const validation = b.rows.filter((r) => r.run_mode === "VALIDATE");
         if (validation.length) {
-          [this.page, this.inputs] = await Promise.all([
-            Api.get(`/batches/${q}/exceptions`, { type: this.type, history: this.history ? 1 : "" }),
-            Api.get(`/batches/${q}/inputs`).then((d) => d.inputs),
-          ]);
+          this.page = await Api.get(`/batches/${q}/exceptions`, { type: this.type, history: this.history ? 1 : "" });
           this.type = this.page.row.submission_type;
         }
         this.b = b;
@@ -104,24 +95,19 @@ if (typeof document !== "undefined") document.addEventListener("alpine:init", ()
     },
 
     // ------------------------------------------------------------ stepper
-    steps() { return requestSteps(this.b, this.inputs); },
+    steps() { return requestSteps(this.b); },
     current() {
       const s = this.steps();
-      const list = stepList(this.inputs);
+      const list = STEPS;
       return (list.find(([k]) => ["current", "running", "failed"].includes(s[k])) || list[list.length - 1])[0];
     },
-    stepList() { return stepList(this.inputs); },
-    hasUploadStep() { return needsUploadStep(this.inputs); },
+    stepList() { return STEPS; },
     stepNo(key) { return this.steps()[key] === "done" ? "✓" : String(this.stepList().findIndex(([k]) => k === key) + 1); },
     isOpen(step) { return this.open[step] ?? step === this.current(); },
     toggle(step) { this.open[step] = !this.isOpen(step); },
     show(step) { this.open[step] = true; this.$nextTick(() => document.getElementById("step-" + step)?.scrollIntoView({ behavior: "smooth" })); },
     validationRows() { return (this.b?.rows || []).filter((r) => r.run_mode === "VALIDATE"); },
-    input() { return (this.inputs || []).find((i) => i.submission_type === this.type) || null; },
     draft() { return !!this.page?.is_draft; },
-    uploadsMissing() {
-      return (this.inputs || []).filter((i) => i.needs_workbook && i.latest?.status !== "LOADED").map((i) => F.title(i.submission_type));
-    },
     liveGenerations() { return (this.b?.generations || []).filter((g) => [...ACTIVE, "SUCCEEDED"].includes(g.status)); },
     generatedSummary() {
       const live = this.liveGenerations();
@@ -168,19 +154,7 @@ if (typeof document !== "undefined") document.addEventListener("alpine:init", ()
       await this.load();
     },
 
-    // ------------------------------------------------------------ step 2: upload & check
-    async uploadWorkbook() {
-      if (!this.file) return;
-      const data = await this.run(() => Api.upload(`/batches/${encodeURIComponent(this.id)}/inputs/${this.type}`, this.file));
-      this.file = null;
-      this.$refs.workbook.value = "";                             // so choosing the same file again uploads it again
-      if (!data) return;
-      if (data.rejected) App.error(new ApiError(data.message, 422)); else App.flash(data.message);
-      this.open = {};                                             // let the stepper move on
-      await this.load();
-    },
-
-    // ------------------------------------------------------------ step 3: exceptions, submit
+    // ------------------------------------------------------------ step 2: exceptions, submit
     async act(path, body = {}) {
       const data = await this.run(() => Api.post(`/batches/${encodeURIComponent(this.id)}${path}`, { type: this.type, ...body }));
       if (data) { App.flash(data.message); await this.load(); }

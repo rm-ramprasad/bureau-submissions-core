@@ -75,12 +75,12 @@ def dispatcher():
 
 @pytest.fixture
 def make_api(engine, tmp_path, dispatcher):  # noqa: F811
-    """make_api(store=None, tenant=None, exports=None, auth="none", entra_..., require_inputs=False) -> Api."""
+    """make_api(store=None, tenant=None, exports=None, auth="none", entra_...) -> Api."""
     from app.api import ApiServices, create_app
     from app.api.auth import Groups, OidcConfig, identity_provider
     from app.ports.files import LocalFileStore
 
-    def make(store=None, tenant=None, exports=None, auth="none", require_inputs=False, app_dispatcher=None, **entra):
+    def make(store=None, tenant=None, exports=None, auth="none", app_dispatcher=None, **entra):
         tid, cid = entra.get("entra_tenant_id"), entra.get("entra_client_id")
         identify = identity_provider(
             auth,
@@ -90,7 +90,6 @@ def make_api(engine, tmp_path, dispatcher):  # noqa: F811
         )  # fmt: skip
         services = ApiServices.build(
             engine, store or LocalFileStore(tmp_path), app_dispatcher or dispatcher, exports, tenant=None,
-            require_inputs=require_inputs,
         )  # fmt: skip
         app = create_app(services, identify)
         app.config.update(TESTING=True)

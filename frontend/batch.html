@@ -95,104 +95,17 @@
 
   <template x-if="b && page">
     <div>
-      <div class="panel status" x-show="steps().upload === 'failed'">
+      <div class="panel status" x-show="steps().exceptions === 'failed'">
         <div><strong>Discarded.</strong> This draft request was discarded. <a href="batch.html">Create a new request</a>.</div>
       </div>
 
       <p class="choices" x-show="page.rows.length > 1">
-        <span class="muted">Workbook and exceptions for:</span>
+        <span class="muted">Exceptions for:</span>
         <template x-for="r in page.rows" :key="r.request_id">
           <a class="button small" :class="r.request_id !== page.row.request_id && 'secondary'" href="#"
              @click.prevent="selectType(r.submission_type)" x-text="F.title(r.submission_type)"></a>
         </template>
       </p>
-
-      <!-- ===================== 2 upload & check -->
-      <section class="panel flush step-panel" id="step-upload" :class="steps().upload" x-show="hasUploadStep()">
-        <div class="panel-head clickable" @click="toggle('upload')">
-          <h2><span class="step-no" x-text="stepNo('upload')"></span> Upload &amp; check the workbook</h2>
-          <span><span class="muted" x-show="!isOpen('upload')" x-text="input()?.latest
-              ? `${input().latest.file_name} · ${Object.values(input().latest.row_counts).reduce((a, n) => a + n, 0)} rows · `
-                + `${(input().latest.summary || []).filter((g) => g.severity === 'ERROR').length} blocking, `
-                + `${(input().latest.summary || []).filter((g) => g.severity !== 'ERROR').length} note(s)`
-              : 'Not uploaded'"></span> <span x-text="isOpen('upload') ? '▾' : '▸'"></span></span></div>
-        <div class="panel-body stack" x-show="isOpen('upload')">
-          <p class="muted" x-show="input()?.on_customer_tables">No workbook here: this type uses the customer tables,
-            filled from the <a href="uploads.html">Uploads</a> page.</p>
-          <p class="muted" x-show="!input()?.needs_workbook && !input()?.on_customer_tables">This type needs no workbook.</p>
-          <p class="muted" x-show="input()?.needs_workbook && !input()?.latest">No workbook uploaded yet. Upload this
-            period's input file (.xlsx): its sheets are loaded and checked straight away.</p>
-          <template x-if="input()?.latest">
-            <div>
-              <p><span class="badge" :class="input().latest.status === 'LOADED' ? 'b-SUCCEEDED' : 'b-FAILED'"
-                       x-text="{ LOADED: 'Loaded and checked', DQ_FAILED: 'Checks failed' }[input().latest.status] || 'Not loaded'"></span>
-                <span x-text="input().latest.file_name"></span> · uploaded by <span x-text="input().latest.loaded_by"></span>
-                on <span x-text="F.dt(input().latest.loaded_at)"></span></p>
-              <p class="muted" x-show="input().latest.status !== 'LOADED'" x-text="input().latest.error_message"></p>
-              <table x-show="Object.keys(input().latest.row_counts).length">
-                <thead><tr><th>Sheet</th><th class="num">Rows loaded</th></tr></thead>
-                <tbody>
-                  <template x-for="[sheet, n] in Object.entries(input().latest.row_counts)" :key="sheet">
-                    <tr><td x-text="sheet"></td><td class="num" x-text="F.num(n)"></td></tr>
-                  </template>
-                </tbody>
-              </table>
-              <div class="issue-summary" x-show="input().latest.summary?.length">
-                <h3>What was found</h3>
-                <table>
-                  <thead><tr><th></th><th>Check</th><th>Sheet</th><th>Column</th><th class="num">Rows</th></tr></thead>
-                  <template x-for="g in input().latest.summary" :key="g.code + g.sheet + g.column">
-                    <tbody>
-                      <tr class="clickable" @click="g.open = !g.open">
-                        <td><span class="badge" :class="g.severity === 'ERROR' ? 'b-FAILED' : 'b-WARN'"
-                                  x-text="g.severity === 'ERROR' ? 'Blocks' : 'Note'"></span></td>
-                        <td><span x-text="(g.open ? '▾ ' : '▸ ') + g.title"></span>
-                          <div class="hint mono" x-text="g.code"></div></td>
-                        <td x-text="g.sheet || '—'"></td><td class="mono" x-text="g.column || ''"></td>
-                        <td class="num" x-text="F.num(g.count)"></td></tr>
-                      <tr x-show="g.open"><td></td><td colspan="4">
-                        <table class="nested">
-                          <thead><tr><th class="num">Excel row</th><th>Detail</th></tr></thead>
-                          <tbody>
-                            <template x-for="(r, k) in g.rows" :key="k">
-                              <tr><td class="num" x-text="r.row || ''"></td><td x-text="r.message"></td></tr>
-                            </template>
-                          </tbody>
-                        </table>
-                        <p class="hint" x-show="g.truncated"
-                           x-text="`Showing ${g.rows.length} of ${F.num(g.count)} rows; fix these and upload again to see the rest.`"></p>
-                      </td></tr>
-                    </tbody>
-                  </template>
-                </table>
-              </div>
-              <details x-show="input().latest.issues.length">
-                <summary x-text="'All ' + input().latest.issues.length + ' item(s), in order'"></summary>
-                <table>
-                  <thead><tr><th></th><th>Sheet</th><th class="num">Row</th><th>What</th></tr></thead>
-                  <tbody>
-                    <template x-for="(i, n) in input().latest.issues" :key="n">
-                      <tr><td><span class="badge" :class="i.severity === 'ERROR' ? 'b-FAILED' : 'b-WARN'"
-                                    x-text="i.severity === 'ERROR' ? 'Error' : 'Note'"></span></td>
-                        <td x-text="i.sheet || '—'"></td><td class="num" x-text="i.source_row || ''"></td>
-                        <td x-text="i.message"></td></tr>
-                    </template>
-                  </tbody>
-                </table>
-              </details>
-            </div>
-          </template>
-          <div class="upload-row" x-show="draft() && input()?.needs_workbook">
-            <input type="file" class="visually-hidden" tabindex="-1" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                   x-ref="workbook" @change="file = $event.target.files[0] || null; uploadWorkbook()">
-            <button type="button" :class="input()?.latest && input().latest.status === 'LOADED' && 'secondary'" :disabled="busy"
-                    @click="$refs.workbook.click()"
-                    x-text="busy && file ? 'Uploading ' + file.name + '…' : (input()?.latest ? 'Upload a corrected workbook…' : 'Choose and upload workbook…')"></button>
-            <span class="hint">.xlsx; it is loaded and checked as soon as you choose it</span>
-          </div>
-          <p class="hint" x-show="!draft()">Locked: the request was submitted.</p>
-        </div>
-      </section>
 
       <!-- ===================== 3 exceptions + submit -->
       <section class="panel flush step-panel" id="step-exceptions" :class="steps().exceptions">
@@ -280,12 +193,10 @@
             No exclusions or overrides<span x-show="draft()"> yet</span>.</div>
 
           <div class="panel-body actions-bar" x-show="draft()">
-            <span class="muted" x-show="uploadsMissing().length"
-                  x-text="'Upload and pass the checks first: ' + uploadsMissing().join(', ')"></span>
-            <span class="muted" x-show="!uploadsMissing().length">Ready to validate.</span>
+            <span class="muted">Ready to validate.</span>
             <span class="actions">
               <button class="secondary" @click="discard()" :disabled="busy">Discard request</button>
-              <button @click="submit()" :disabled="busy || uploadsMissing().length > 0">Submit for validation</button>
+              <button @click="submit()" :disabled="busy">Submit for validation</button>
             </span>
           </div>
         </div>

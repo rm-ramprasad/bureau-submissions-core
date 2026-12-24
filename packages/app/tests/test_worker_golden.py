@@ -90,14 +90,14 @@ def test_the_worker_writes_the_golden_files(engine, worker, name, golden_file):
         assert row.total_records == row.accepted_records + row.rejected_records
 
 
-def test_a_validate_request_runs_through_the_views(engine, worker):
-    """No source views in this database: the row fails with a clear message (the views path is tested in sources and
-    in the Database job)."""
+def test_a_validate_request_without_the_position_view_fails_clearly(engine, worker):
+    """No account position view in this database: the row fails with a clear message (the real view is tested in
+    the Database job)."""
     batch = worker.requests.create_batch("nbfc_001", date(2026, 9, 30), RunMode.VALIDATE, ["CONSUMER"])
     worker.run_once()
     (row,) = worker.requests.list_batch(batch)
     assert row.status is S.FAILED and "Snapshot build failed" in row.error_message
-    assert "vw_consumer_account" in row.error_message
+    assert "vw_pos_account_position" in row.error_message
 
 
 def test_generate_refuses_a_snapshot_that_is_not_validated(engine, worker):

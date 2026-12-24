@@ -21,7 +21,7 @@ def test_settings_from_the_environment(tmp_path):
     s = Settings.from_env(ENV | {"SUBMISSIONS_DISPATCH": "QUEUE", "SUBMISSIONS_ENTRA_ADMIN_GROUP_ID": "ABC",
                                  "SUBMISSIONS_APP_USER_FALLBACK": "0", "SUBMISSIONS_RETENTION_DAYS": "30"})  # fmt: skip
     assert (s.dispatch, s.auth, s.entra_admin_group_id, s.app_user_fallback) == ("queue", "entra", "abc", False)
-    assert s.retention_days == 30 and s.source_database_url == "sqlite://" and s.require_inputs
+    assert s.retention_days == 30 and s.source_database_url == "sqlite://"
     with pytest.raises(RuntimeError, match="SUBMISSIONS_DATABASE_URL"):
         Settings.from_env({"SUBMISSIONS_TENANT": "x"})
     with pytest.raises(RuntimeError, match="SUBMISSIONS_TENANT"):

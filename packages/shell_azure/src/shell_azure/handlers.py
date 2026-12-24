@@ -80,9 +80,7 @@ def flask_app() -> Flask:
     from app.api.auth import identity_provider
 
     s = settings()
-    services = ApiServices.build(
-        engine(), store(), dispatcher(), exports(), tenant=s.tenant, require_inputs=s.require_inputs
-    )
+    services = ApiServices.build(engine(), store(), dispatcher(), exports(), tenant=s.tenant)
     config, groups = s.sign_in()
     identify = identity_provider(s.auth, config, groups)
     return create_app(services, identify, s.frontend_dir)
