@@ -1,4 +1,5 @@
-"""Uploading a request's input workbooks through the API (app.api.inputs)."""
+"""Uploading workbooks on the Uploads page (app.api.uploads) into the customer tables. A request takes no workbook
+of its own (ADR 0005: the source views retired as a data source)."""
 
 import io
 import sys
@@ -13,7 +14,7 @@ from test_api import new_request
 import canonical.master.tables  # noqa: F401  (the customer tables exist in every test database, whatever runs first)
 from app.audit import audit_event
 from app.ports.files import LocalFileStore
-from canonical.staging.tables import STAGING_TABLES, input_load
+from canonical.staging.tables import input_load
 from canonical.testing import add_view_accounts
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sources" / "tests"))
@@ -45,135 +46,10 @@ def api(make_api, tmp_path, engine):
     return make_api(store=LocalFileStore(tmp_path / "files"), require_inputs=True)
 
 
-def upload(api, batch_id, data, name="Consumer.xlsx", submission_type="CONSUMER"):
-    resp = api.client.post(
-        f"/api/batches/{batch_id}/inputs/{submission_type}",
-        data={"file": (io.BytesIO(data), name)},
-        content_type="multipart/form-data",
-    )
-    return resp.status_code, resp.get_json(silent=True)
-
-
 def draft(api, types=("CONSUMER",)) -> str:
     status, data = new_request(api, submit=False, submission_types=list(types))
     assert status == 201, data
     return data["batch_id"]
-
-
-def test_upload_loads_the_workbook_and_shows_the_result(api, engine, tmp_path):
-    batch_id = draft(api)
-    status, inputs = api.get(f"/batches/{batch_id}/inputs")
-    assert status == 200 and inputs["is_draft"] is True
-    assert inputs["inputs"] == [
-        {"submission_type": "CONSUMER", "needs_workbook": True, "on_customer_tables": False, "latest": None}
-    ]
-    status, data = upload(api, batch_id, GOOD)
-    assert status == 201 and "loaded and checked: 1 rows from 1 sheet(s)" in data["message"]
-    assert "1 warning(s)" in data["message"]
-    latest = data["latest"]
-    assert latest["status"] == "LOADED" and latest["row_counts"] == {"Consumer": 1}
-    assert latest["file_name"] == "Consumer.xlsx" and latest["loaded_by"] == "internal-user"
-    assert [i["code"] for i in latest["issues"]] == ["KEY_MISSING"]
-    with engine.connect() as conn:
-        load = conn.execute(select(input_load)).one()
-        assert load.batch_id == batch_id and load.file_uri.endswith(".xlsx")
-        (row,) = conn.execute(select(STAGING_TABLES["CONSUMER"]["Consumer"])).all()
-        assert row.consumer_name == "ARIVUMANI CK" and row.load_id == load.load_id
-        assert conn.execute(select(audit_event.c.action).where(audit_event.c.action == "INPUT_UPLOADED")).scalar()
-    stored = list((tmp_path / "files").rglob("*.xlsx"))
-    assert len(stored) == 1 and stored[0].read_bytes() == GOOD and f"{batch_id}" in str(stored[0])
-    assert api.get(f"/batches/{batch_id}/inputs")[1]["inputs"][0]["latest"]["load_id"] == load.load_id
-
-
-def test_a_bad_workbook_is_refused_and_shown(api):
-    batch_id = draft(api)
-    status, data = upload(api, batch_id, BAD)
-    assert status == 422 and "missing column" in data["message"]
-    assert data["latest"]["status"] == "FAILED" and data["latest"]["issues"][0]["code"] == "COLUMN_MISSING"
-
-
-@pytest.mark.parametrize(
-    "name, data, error",
-    [
-        ("Consumer.csv", GOOD, ".xlsx"),
-        ("Consumer.xlsx", b"", "empty"),
-        ("", GOOD, "Choose the workbook"),
-    ],
-)
-def test_upload_checks_the_file(api, name, data, error):
-    status, body = upload(api, draft(api), data, name=name)
-    assert status == 400 and error in body["error"]
-
-
-def test_upload_size_limit_is_only_for_this_route(api):
-    batch_id = draft(api)
-    assert upload(api, batch_id, b"x" * (26 * 1024 * 1024))[0] == 413
-    big = api.client.post(
-        f"/api/batches/{batch_id}/exceptions/exclude",
-        data=b"{" + b" " * (2 * 1024 * 1024) + b"}",
-        content_type="application/json",
-    )
-    assert big.status_code == 413  # the rest of the API keeps 1 MB
-
-
-def test_submit_needs_a_loaded_workbook_for_every_type(api, dispatcher):
-    batch_id = draft(api, ("CONSUMER", "COMMERCIAL"))
-    status, err = api.post(f"/batches/{batch_id}/submit")
-    assert status == 409 and "Consumer" in err["error"] and "Commercial" in err["error"]
-    assert dispatcher.dispatched == []
-    upload(api, batch_id, GOOD)
-    upload(api, batch_id, BAD)  # the latest upload counts: failed
-    assert "Consumer" in api.post(f"/batches/{batch_id}/submit")[1]["error"]
-    upload(api, batch_id, GOOD)
-    assert upload(api, batch_id, workbook("COMMERCIAL"), "Commercial.xlsx", "COMMERCIAL")[0] == 201
-    status, _ = api.post(f"/batches/{batch_id}/submit")
-    assert status == 200 and len(dispatcher.dispatched) == 2
-
-
-def test_uploads_are_locked_after_submit(api):
-    batch_id = draft(api)
-    upload(api, batch_id, GOOD)
-    assert api.post(f"/batches/{batch_id}/submit")[0] == 200
-    status, err = upload(api, batch_id, GOOD)
-    assert status == 409 and "locked" in err["error"]
-    assert api.get(f"/batches/{batch_id}/inputs")[1]["is_draft"] is False
-
-
-def test_unknown_request_or_type(api):
-    assert upload(api, "nope", GOOD)[0] == 404
-    batch_id = draft(api)
-    assert upload(api, batch_id, GOOD, submission_type="COMMERCIAL")[0] == 404
-    assert api.get("/batches/nope/inputs")[0] == 404
-
-
-def test_the_requirement_can_be_switched_off(make_api, engine):
-    install_golden_views(engine)
-    api = make_api(require_inputs=False)
-    batch_id = draft(api)
-    assert api.post(f"/batches/{batch_id}/submit")[0] == 200
-
-
-def test_blocking_data_quality_problems_stop_the_request_until_fixed(api, dispatcher):
-    batch_id = draft(api)
-    status, data = upload(api, batch_id, FAILS_CHECKS)
-    assert status == 422 and "fail blocking data-quality checks" in data["message"]
-    latest = data["latest"]
-    assert latest["status"] == "DQ_FAILED" and latest["row_counts"] == {"Consumer": 1}
-    dq = [i for i in latest["issues"] if i["code"] == "DQ.DATE_FORMAT"]
-    assert dq and dq[0]["severity"] == "ERROR" and dq[0]["source_row"] == 2 and dq[0]["column_name"] == "date_of_birth"
-    group = next(g for g in latest["summary"] if g["code"] == "DQ.DATE_FORMAT")  # the per-check summary
-    assert (group["severity"], group["sheet"], group["column"], group["count"]) == (
-        "ERROR",
-        "Consumer",
-        "date_of_birth",
-        1,
-    )
-    assert group["title"] == "Date is not valid" and group["rows"][0]["row"] == 2
-    assert latest["summary"][0]["severity"] == "ERROR"  # blocking checks first
-    status, err = api.post(f"/batches/{batch_id}/submit")
-    assert status == 409 and "data-quality checks" in err["error"] and dispatcher.dispatched == []
-    assert upload(api, batch_id, GOOD)[0] == 201  # corrected workbook
-    assert api.post(f"/batches/{batch_id}/submit")[0] == 200
 
 
 # ---------------------------------------------------------------- Uploads page (ADR 0002 PR 7)
@@ -202,10 +78,10 @@ def upload_and_confirm(api, data):
 
 def test_an_upload_on_the_uploads_page_is_checked_and_kept_for_its_date(api, engine):
     status, data = upload_page(api, GOOD)
-    assert status == 202 and "source views" in data["message"]  # consumer is still on the source views
+    assert status == 202 and "confirm" in data["message"]  # waits for the uploader (owner 2026-12-01)
     u = data["upload"]
     today = date.today().isoformat()  # no date asked: the upload date (owner 2026-11-12)
-    assert (u["status"], u["as_of_date"], u["applied_at"], u["source"]) == ("LOADED", today, None, "views")
+    assert (u["status"], u["as_of_date"], u["applied_at"], u["source"]) == ("LOADED", today, None, "master")
     with engine.connect() as conn:
         load = conn.execute(select(input_load)).one()
     assert load.batch_id is None and load.as_of_date == date.today()
@@ -216,11 +92,9 @@ def test_an_upload_on_the_uploads_page_is_checked_and_kept_for_its_date(api, eng
         assert conn.execute(select(audit_event.c.action).where(audit_event.c.action == "DATA_UPLOADED")).scalar()
 
 
-def test_a_type_on_the_customer_tables_saves_the_upload_and_its_requests_need_no_workbook(api, engine):
-    from app.configstore import settings as S
+def test_an_upload_is_saved_once_confirmed_and_a_request_needs_no_workbook(api, engine):
     from canonical.master.tables import dm_sanction
 
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     status, data = upload_page(api, GOOD)
     assert status == 202 and "confirm" in data["message"] and not data["upload"]["applied_at"]
     with engine.connect() as conn:
@@ -232,16 +106,13 @@ def test_a_type_on_the_customer_tables_saves_the_upload_and_its_requests_need_no
     with engine.connect() as conn:
         assert conn.execute(select(dm_sanction)).first() is not None
     batch_id = draft(api)
-    _, inputs = api.get(f"/batches/{batch_id}/inputs")
-    assert inputs["inputs"][0]["needs_workbook"] is False and inputs["inputs"][0]["on_customer_tables"] is True
+    assert api.get(f"/batches/{batch_id}/inputs")[0] == 404  # no in-request upload any more
     assert api.post(f"/batches/{batch_id}/submit")[0] == 200  # no workbook of its own needed
 
 
 def test_blocking_checks_or_a_bad_file_save_nothing(api, engine):
-    from app.configstore import settings as S
     from canonical.master.tables import dm_sanction
 
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     status, data = upload_page(api, FAILS_CHECKS)
     assert status == 202 and "blocking data-quality checks" in data["message"] and not data["upload"]["applied_at"]
     status, data = upload_page(api, BAD)
@@ -251,14 +122,12 @@ def test_blocking_checks_or_a_bad_file_save_nothing(api, engine):
 
 
 def test_an_upload_the_customer_tables_refuse_keeps_the_reason(api, engine, monkeypatch):
-    from app.configstore import settings as S
     from canonical.master.apply import UploadConflict
 
     def refuse(*_a, **_k):
         raise UploadConflict("Customer C1 appears twice in the upload with different values")
 
     monkeypatch.setattr("sources.master_load.load_upload", refuse)
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     status, data = upload_and_confirm(api, GOOD)
     assert status == 200 and "appears twice" in data["message"] and not data["upload"]["applied_at"]
     assert "not saved in the customer tables" in data["message"]
@@ -271,11 +140,9 @@ def test_an_upload_the_customer_tables_refuse_keeps_the_reason(api, engine, monk
 
 def test_an_upload_with_no_sanction_is_not_shown_as_saved(api, engine, monkeypatch):
     """Upload 67 (2026-12-04): nothing reached the customer tables, yet the page said "Saved ... 0 added"."""
-    from app.configstore import settings as S
     from canonical.master.apply import ApplyResult
 
     monkeypatch.setattr("sources.master_load.load_upload", lambda *_a, **_k: ApplyResult())
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     status, data = upload_and_confirm(api, GOOD)
     assert status == 200 and not data["upload"]["applied_at"] and "not saved in the customer tables" in data["message"]
     _, listed = api.get("/uploads", tenant_id="nbfc_001")
@@ -284,7 +151,6 @@ def test_an_upload_with_no_sanction_is_not_shown_as_saved(api, engine, monkeypat
 
 def test_a_database_error_while_saving_is_shown_and_kept_in_plain_words(api, engine, monkeypatch):
     """Upload 50 (2026-11-12): the database refused an account row; the page said nothing. Now it says why."""
-    from app.configstore import settings as S
 
     class DBError(Exception):
         orig = Exception(
@@ -298,7 +164,6 @@ def test_a_database_error_while_saving_is_shown_and_kept_in_plain_words(api, eng
         raise DBError("wrapped")
 
     monkeypatch.setattr("sources.master_load.load_upload", fail)
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     status, data = upload_and_confirm(api, GOOD)
     reason = ("Cannot insert the value NULL into column 'x', table 'rarfinmisdb.automn.dm_sanction_account'; "
               "column does not allow nulls. INSERT fails.")  # fmt: skip
@@ -315,10 +180,7 @@ def test_an_upload_that_never_finished_shows_as_interrupted(api, engine):
 
     from sqlalchemy import update
 
-    from app.configstore import settings as S
-
     upload_page(api, GOOD)
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     with engine.begin() as conn:  # as if the worker had stopped while saving, 20 minutes ago
         conn.execute(update(input_load).values(stage="SAVING", stage_at=datetime.now() - timedelta(minutes=20)))
     _, listed = api.get("/uploads", tenant_id="nbfc_001")
@@ -348,12 +210,11 @@ def test_a_queued_upload_is_received_at_once_and_processed_by_the_worker(api, en
     assert done.ran and done.ok
     assert not process_upload(engine, store, u["load_id"]).ran  # a second delivery does nothing
     _, one = api.get(f"/uploads/{u['load_id']}", tenant_id="nbfc_001")
-    assert (one["upload"]["stage"], one["upload"]["status"]) == ("DONE", "LOADED")
+    assert (one["upload"]["stage"], one["upload"]["status"]) == ("WAITING", "LOADED")  # for the uploader to confirm
     assert api.get("/uploads/999999", tenant_id="nbfc_001")[0] == 404
 
 
 def test_the_details_page_lists_every_issue_and_what_the_save_left_out(api, engine, monkeypatch):
-    from app.configstore import settings as S
     from canonical.master.apply import ApplyResult
 
     def saved(*_a, **_k):
@@ -362,7 +223,6 @@ def test_the_details_page_lists_every_issue_and_what_the_save_left_out(api, engi
              "message": "Not saved: its sanction has no borrower (no BS row in the workbook)"}])  # fmt: skip
 
     monkeypatch.setattr("sources.master_load.load_upload", saved)
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     _, data = upload_and_confirm(api, GOOD)
     u = data["upload"]
     assert u["applied_at"] and "1 account(s) not saved" in u["apply_summary"] and u["not_saved"] == 1
@@ -377,13 +237,11 @@ def test_the_details_page_lists_every_issue_and_what_the_save_left_out(api, engi
 
 
 def test_a_failed_save_is_an_item_on_the_details_page(api, engine, monkeypatch):
-    from app.configstore import settings as S
 
     def fail(*_a, **_k):
         raise RuntimeError("boom")
 
     monkeypatch.setattr("sources.master_load.load_upload", fail)
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     _, data = upload_and_confirm(api, GOOD)
     _, one = api.get(f"/uploads/{data['upload']['load_id']}", tenant_id="nbfc_001", details=1)
     assert one["upload"]["not_saved"] == 1
@@ -406,14 +264,10 @@ def test_upload_page_input_is_checked(api, kwargs, message):
 
 # ---------------------------------------------------------------- preview (owner 2026-12-01: see before saving)
 def test_the_preview_compares_a_loaded_upload_with_the_customer_tables_and_saves_nothing(api, engine):
-    from app.configstore import settings as S
     from canonical.master.tables import dm_sanction
 
-    _, data = upload_page(api, GOOD)  # on the source views: loaded, not saved
+    _, data = upload_page(api, GOOD)  # loaded, waiting: not saved
     load_id = data["upload"]["load_id"]
-    status, _ = api.get(f"/uploads/{load_id}/preview", tenant_id="nbfc_001")
-    assert status == 409  # not a type on the customer tables
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     status, body = api.get(f"/uploads/{load_id}/preview", tenant_id="nbfc_001")
     assert status == 200, body
     p = body["preview"]
@@ -424,18 +278,14 @@ def test_the_preview_compares_a_loaded_upload_with_the_customer_tables_and_saves
 
 
 def test_the_preview_after_saving_the_same_file_shows_no_changes(api, engine):
-    from app.configstore import settings as S
 
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     _, data = upload_and_confirm(api, GOOD)
     status, body = api.get(f"/uploads/{data['upload']['load_id']}/preview", tenant_id="nbfc_001")
     assert status == 200 and body["preview"]["changes"] == [] and body["preview"]["counts"]["values_changed"] == 0
 
 
 def test_a_consumer_preview_has_no_data_quality_section(api, engine):
-    from app.configstore import settings as S
 
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     _, data = upload_page(api, GOOD)
     status, body = api.get(f"/uploads/{data['upload']['load_id']}/preview", tenant_id="nbfc_001")
     assert status == 200 and "quality" not in body["preview"] and "findings" not in body["preview"]
@@ -448,10 +298,8 @@ def test_the_preview_shows_the_data_quality_checks_for_the_upload(api, engine, m
     from datetime import datetime as dt
 
     from app.api import uploads as U
-    from app.configstore import settings as S
     from sources.quality import SanctionFinding, SanctionRef, UploadFindings
 
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     _, data = upload_page(api, GOOD)
     ref = SanctionRef(7, "500/2025-26", "ORANGE RETAIL", "Commercial.xlsx", dt(2026, 12, 21))
     dup = SanctionFinding(ref, "GS", "Guarantor listed more than once", "Ravi ABCPR1234F", "2 GS rows; keep one.")
@@ -485,9 +333,7 @@ def test_preview_values_are_shown_as_plain_text():
 
 # ---------------------------------------------------------------- confirm / discard (owner 2026-12-01)
 def _master(engine):
-    from app.configstore import settings as S
-
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
+    pass
 
 
 def _saved(engine) -> bool:
@@ -581,11 +427,6 @@ def test_only_the_uploader_can_confirm_or_discard(api, engine):
     assert not _saved(engine)
 
 
-def test_a_type_on_the_source_views_does_not_wait(api, engine):
-    _, data = upload_page(api, GOOD)
-    assert data["upload"]["stage"] == "DONE"
-
-
 def test_issue_titles_drop_the_row_and_its_record():
     from app.api.inputs import _title
 
@@ -620,10 +461,8 @@ def test_a_commercial_preview_runs_the_data_quality_checks_on_the_upload(engine,
 def test_a_key_problem_holds_back_only_that_account_and_says_what_to_fix(api, engine):
     """Linkage step 2 (owner 2026-12-21): an account number typed as a number holds back that account only; the rest
     is saved and the details page lists the held one with the fix."""
-    from app.configstore import settings as S
     from canonical.master.tables import dm_sanction
 
-    S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "admin")
     data = workbook("CONSUMER", {"Consumer": [VALID, {**VALID, "curr_new_account_no": 110710000099}]})
     status, out = upload_page(api, data)
     assert status == 202 and out["upload"]["stage"] == "WAITING", out  # a HOLD is not a blocking problem

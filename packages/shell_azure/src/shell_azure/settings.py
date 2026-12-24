@@ -53,7 +53,6 @@ class Settings:
     oidc_groups_claim: str = "groups"
     oidc_user_group: str | None = None
     oidc_admin_group: str | None = None
-    require_inputs: bool = True
     frontend_dir: Path | None = None  # local development: serve the static frontend
     retention_days: int = 90
 
@@ -104,7 +103,6 @@ class Settings:
             oidc_groups_claim=get("SUBMISSIONS_OIDC_GROUPS_CLAIM") or "groups",
             oidc_user_group=(get("SUBMISSIONS_OIDC_USER_GROUP") or "").lower() or None,
             oidc_admin_group=(get("SUBMISSIONS_OIDC_ADMIN_GROUP") or "").lower() or None,
-            require_inputs=_flag(get("SUBMISSIONS_REQUIRE_INPUTS"), True),
             frontend_dir=Path(frontend) if frontend else None,
             retention_days=int(get("SUBMISSIONS_RETENTION_DAYS", "90")),
         )

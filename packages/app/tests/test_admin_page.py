@@ -86,40 +86,28 @@ def test_cycles_are_part_of_the_configuration_document(api, engine):
         S.put(engine, "nbfc_001", "colour", "red", "me")
 
 
-def test_the_data_source_is_switched_per_type_and_can_be_switched_back(api, engine):
+def test_the_data_source_choice_is_gone_and_old_settings_are_ignored(api, engine):
+    """ADR 0005 (owner 2026-12-23): every type with customer tables uses them; no choice on the Admin page."""
+    from sqlalchemy import insert
+
+    from canonical.db import utcnow
+
     _, data = api.get("/admin/settings")
-    assert [(d["submission_type"], d["source"]) for d in data["data_sources"]] == [
-        ("CONSUMER", "views"),
-        ("COMMERCIAL", "views"),
-        ("NESL_COMMERCIAL", "master"),  # always the customer tables (step 4b)
-        ("MFI", "views"),
-    ]
-    path = "/admin/data-source/CONSUMER"
-    assert api.post(path, source="master")[0] == 400  # needs a reason
-    assert api.post(path, source="lake", reason="r")[0] == 400
-    assert api.post("/admin/data-source/NOPE", source="master", reason="r")[0] == 404
-    status, out = api.post("/admin/data-source/MFI", source="master", reason="r")
-    assert status == 400 and "cannot use the customer tables" in out["error"]
-    status, out = api.post(path, source="master", reason="parity identical on uploads 30 and 31")
-    assert status == 200 and "customer tables" in out["message"]
-    assert S.get_all(engine, "nbfc_001") == {"data_source": {"CONSUMER": "master"}}
-    assert (S.data_source(engine, "nbfc_001", "CONSUMER"), S.data_source(engine, "nbfc_001", "COMMERCIAL")) == (
-        "master",
-        "views",
-    )
-    assert api.post(path, source="master", reason="again")[1]["message"] == "Nothing changed."
+    assert "data_sources" not in data
+    assert api.post("/admin/data-source/CONSUMER", source="views", reason="r")[0] == 404
+    with engine.begin() as conn:  # a row stored before the change (rarfincare has one)
+        conn.execute(insert(S.client_setting).values(tenant_id="nbfc_001", name="data_source",
+                                                     value='{"CONSUMER": "views"}', updated_by="x", updated_at=utcnow()))  # fmt: skip
+    assert S.get_all(engine, "nbfc_001") == {}
+    assert [S.data_source(engine, "nbfc_001", t) for t in ("CONSUMER", "COMMERCIAL", "NESL_COMMERCIAL")] == [
+        "master"
+    ] * 3
     doc = store.document(engine, "nbfc_001")
-    assert doc["settings"] == {"data_source": {"CONSUMER": "master"}}
-    api.post(path, source="views", reason="back")
-    assert S.get_all(engine, "nbfc_001") == {}  # the default again: no row
-    assert actions(engine).count("DATA_SOURCE_CHANGED") == 2
-    assert store.versions(engine, "nbfc_001")[0].action == "DATA_SOURCE_CHANGED"
-    status, out = api.post("/config/import", document=doc, reason="restore")
+    old = doc | {"settings": {"data_source": {"CONSUMER": "master"}}}  # an export from before the change
+    status, out = api.post("/config/import", document=old, reason="restore")
     assert status == 200, out
-    assert S.data_source(engine, "nbfc_001", "CONSUMER") == "master"
-    bad = doc | {"settings": {"data_source": {"CONSUMER": "lake"}}}
-    status, err = api.post("/config/import", document=bad, reason="r")
-    assert status == 400 and "Unknown data source" in err["error"]
+    with pytest.raises(ValueError, match="Unknown setting"):
+        S.put(engine, "nbfc_001", "data_source", {"CONSUMER": "master"}, "me")
 
 
 CREDITOR = {

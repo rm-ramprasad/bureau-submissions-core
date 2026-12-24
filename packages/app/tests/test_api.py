@@ -176,7 +176,9 @@ def test_batch_findings_and_csv_after_validation(api, worker):
     sid = row["snapshot_id"]
 
     _, findings = api.get(f"/snapshots/{sid}/findings", rule_id="UCRF.TL.CLOSED_WITH_BALANCE")
-    assert findings["total"] == 1 and findings["findings"][0]["account_key"].endswith("L00047")
+    assert (
+        findings["total"] == 1 and findings["findings"][0]["account_key"] == "B111PL91331096"
+    )  # golden L00047, by its number
     csv_resp = api.raw(f"/snapshots/{sid}/findings.csv", outcome="REJECT_RECORD")
     lines = csv_resp.get_data(as_text=True).strip().splitlines()
     assert csv_resp.mimetype == "text/csv" and lines[0].startswith("rule_id,outcome")

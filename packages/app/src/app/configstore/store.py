@@ -280,14 +280,8 @@ def import_document(engine: Engine, tenant_id: str, raw: object, user: str, reas
         except ValueError as exc:
             problems.append(f"settings: {exc}")
 
-    if new_settings is not None and "data_source" in new_settings:
-        try:
-            new_settings = {
-                **new_settings,
-                "data_source": client_settings.check_data_source(new_settings["data_source"]),
-            }
-        except ValueError as exc:
-            problems.append(f"settings: {exc}")
+    if new_settings is not None:  # retired settings in an old export are dropped (data_source, ADR 0005)
+        new_settings = {k: v for k, v in new_settings.items() if k not in client_settings.RETIRED}
 
     if new_settings is not None and "nesl_creditor" in new_settings:
         try:
