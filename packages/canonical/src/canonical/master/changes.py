@@ -341,4 +341,11 @@ def list_requests(engine: Engine, tenant_id: str, *, state: str | None = None, m
 
 def editable_fields() -> dict[str, Any]:
     """What a change may name: the borrower's fields and, per list, its fields (key columns first)."""
-    return {"sanction": list(PERSON_FIELDS), "lists": {name: list(fields) for name, fields in LISTS.items()}}
+    names = {t.name: n for n, t in (*HOLDER_LISTS.items(), *SANCTION_LISTS.items())} | {
+        dm_sanction_holder.name: "holders"
+    }
+    return {
+        "sanction": list(PERSON_FIELDS),
+        "lists": {name: list(fields) for name, fields in LISTS.items()},
+        "list_names": {short: table for table, short in names.items()},
+    }  # the Sanctions page's list name -> table

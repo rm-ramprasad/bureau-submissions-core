@@ -23,10 +23,34 @@
           · <span x-text="`${d.accounts.length} loan account(s)`"></span>
           <span class="badge b-FAILED" x-show="!d.sanction.is_active">Inactive</span></p>
         <p class="hint">First saved by <span x-text="upload(d.sanction.first_load_id)"></span>; last changed by
-          <span x-text="upload(d.sanction.last_load_id)"></span>. To correct it, upload a workbook with the corrected
-          rows on the Uploads page.</p>
+          <span x-text="upload(d.sanction.last_load_id)"></span>.
+          <span x-show="!los">To correct it, upload a workbook with the corrected rows on the Uploads page.</span>
+          <span x-show="los">Changes are made here and saved once a credit checker approves them.</span></p>
       </div>
-      <div><a class="button secondary" href="customers.html">Back to customers</a></div>
+      <div class="row">
+        <template x-if="canPropose() && !editing">
+          <div class="row">
+            <button @click="startEdit()">Change</button>
+            <button class="secondary" @click="propose('CANCEL')" :disabled="sending">Cancel sanction</button>
+          </div>
+        </template>
+        <a class="button secondary" href="customers.html" x-show="!editing">Back to customers</a>
+      </div>
+    </div>
+
+    <div class="panel" x-show="los && !los.editable && los.reason">
+      <div class="panel-body" x-text="los?.reason"></div>
+    </div>
+    <div class="panel" x-show="los?.editable && !los.roles.includes('CREDIT_MAKER')">
+      <div class="panel-body muted">To change this sanction you need the Credit maker role (Admin settings).</div>
+    </div>
+    <div class="panel sticky" x-show="editing">
+      <div class="panel-body row">
+        <span><b>Changing this sanction.</b> <span x-text="`${changedCount()} part(s) changed.`"></span>
+          Nothing is saved until a credit checker approves it.</span>
+        <button @click="propose('CHANGE')" :disabled="sending || !changedCount()">Send for approval</button>
+        <button class="secondary" @click="stopEdit()" :disabled="sending">Discard</button>
+      </div>
     </div>
 
     <div class="segmented" style="margin-bottom: 16px; flex-wrap: wrap">
@@ -40,20 +64,62 @@
       <div x-show="tab === i">
         <p class="hint" x-show="t.sheet">Labels are the column headers of the workbook's
           <b x-text="t.sheet"></b> sheet; codes show as the workbook label with the code in brackets.</p>
-        <div class="panel" x-show="isEmpty(t)"><div class="panel-body muted">No rows in the upload.</div></div>
-        <div class="panel" x-show="t.fields.length && !isEmpty(t)">
+        <div class="panel" x-show="isEmpty(t) && !editing"><div class="panel-body muted">No rows in the upload.</div></div>
+        <div class="panel" x-show="t.fields.length && (!isEmpty(t) || editing)">
           <div class="panel-body">
             <dl class="facts">
               <template x-for="f in t.fields" :key="f.name"><div style="display: contents">
-                <dt x-text="f.label"></dt><dd x-text="show(f, d.sanction[f.name]) || '—'"></dd></div></template>
+                <dt x-text="f.label"></dt>
+                <dd x-show="!editing || !isEditable(f.name)" x-text="show(f, d.sanction[f.name]) || '—'"></dd>
+                <dd x-show="editing && isEditable(f.name)">
+                  <template x-if="editing && f.code_list">
+                    <select x-model="draft.sanction[f.name]" :aria-label="f.label">
+                      <option value="">—</option>
+                      <template x-for="[k, label] in options(f, draft.sanction[f.name])" :key="k">
+                        <option :value="k" x-text="label" :selected="String(draft.sanction[f.name]) === k"></option>
+                      </template>
+                    </select>
+                  </template>
+                  <template x-if="editing && !f.code_list">
+                    <input type="text" x-model="draft.sanction[f.name]" :aria-label="f.label" size="40">
+                  </template>
+                </dd></div></template>
             </dl>
           </div>
         </div>
         <template x-for="tb in t.tables" :key="tb.list">
-          <div class="panel flush" x-show="!isEmpty(t)">
+          <div class="panel flush" x-show="!isEmpty(t) || editing">
             <div class="panel-head"><h2 x-text="`${tb.title} (${rowsOf(tb).length})`"></h2></div>
-            <div class="panel-body muted" x-show="!rowsOf(tb).length">No rows in the upload.</div>
-            <div class="table-wrap" x-show="rowsOf(tb).length"><table>
+            <template x-if="editing">
+              <div>
+                <div class="table-wrap"><table>
+                  <thead><tr><template x-for="c in tb.columns" :key="c.name"><th x-text="c.label"></th></template><th></th></tr></thead>
+                  <tbody>
+                    <template x-for="(r, n) in editRows(tb)" :key="`${r.holder_seq ?? ''}-${r.seq ?? n}`">
+                      <tr>
+                        <template x-for="c in tb.columns" :key="c.name">
+                          <td>
+                            <template x-if="c.code_list">
+                              <select x-model="r[c.name]" :aria-label="c.label">
+                                <option value="">—</option>
+                                <template x-for="[k, label] in options(c, r[c.name])" :key="k">
+                                  <option :value="k" x-text="label" :selected="String(r[c.name]) === k"></option>
+                                </template>
+                              </select>
+                            </template>
+                            <template x-if="!c.code_list"><input type="text" x-model="r[c.name]" :aria-label="c.label" size="14"></template>
+                          </td>
+                        </template>
+                        <td><button class="linkish" @click="removeRow(tb, r)">Remove</button></td>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table></div>
+                <div class="panel-body"><button class="secondary" @click="addRow(tb)">Add a row</button></div>
+              </div>
+            </template>
+            <div class="panel-body muted" x-show="!editing && !rowsOf(tb).length">No rows in the upload.</div>
+            <div class="table-wrap" x-show="!editing && rowsOf(tb).length"><table>
               <thead><tr><template x-for="c in columnsOf(tb)" :key="c.name"><th x-text="c.label"></th></template></tr></thead>
               <tbody>
                 <template x-for="(r, n) in rowsOf(tb)" :key="n">
