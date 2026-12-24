@@ -1,0 +1,125 @@
+"""L1-3 (#199): the change-request API. A credit maker proposes, a credit checker (never the maker) approves or
+rejects; only an approved change reaches the customer tables. Commercial sanctions only for now."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+import pytest
+from sqlalchemy import select, update
+
+from app.users import CREDIT_CHECKER, CREDIT_MAKER, UserRepository
+from canonical.master.apply import PersonIn, SanctionIn, apply_upload
+from canonical.master.tables import dm_sanction
+
+T = "nbfc_001"
+
+
+def _sanction(ref: str, kind: str = "ENTITY") -> SanctionIn:
+    return SanctionIn(ref, PersonIn(kind, {"full_name": "Acme Traders"}, addresses=[{"address_line_1": "1 Main Rd"}]))
+
+
+def _id(engine, key):
+    with engine.connect() as conn:
+        return conn.execute(select(dm_sanction.c.sanction_id).where(dm_sanction.c.sanction_ref_key == key)).scalar_one()
+
+
+def _name(engine, key="SR1"):
+    with engine.connect() as conn:
+        return conn.execute(select(dm_sanction.c.full_name).where(dm_sanction.c.sanction_ref_key == key)).scalar_one()
+
+
+@pytest.fixture
+def setup(make_api, engine):
+    apply_upload(engine, T, 1, [_sanction("SR/1"), _sanction("SR/2", "INDIVIDUAL")], [], now=datetime(2026, 12, 1))
+    users = UserRepository(engine)
+    for name in ("priya", "ravi", "asha"):
+        users.add(name, name.title(), f"{name}@nbfc.in")
+    users.set_role("priya", CREDIT_MAKER, True, "admin")
+    users.set_role("ravi", CREDIT_CHECKER, True, "admin")
+    admin = make_api()
+    admin.post("/admin/modules/LOS", enabled=True, reason="pilot")
+    return make_api, _id(engine, "SR1")
+
+
+def test_maker_proposes_and_checker_approves(setup, engine):
+    make_api, sid = setup
+    maker, checker = make_api().as_user("priya"), make_api().as_user("ravi")
+
+    status, form = maker.get(f"/los/sanctions/{sid}/edit")
+    assert status == 200 and form["editable"] and form["roles"] == [CREDIT_MAKER] and form["row_version"] == 1
+    assert "full_name" in form["fields"]["sanction"] and "dm_sanction_address" in form["fields"]["lists"]
+
+    status, out = maker.post("/los/changes", sanction_id=sid, changes={"sanction": {"full_name": "Acme Traders Pvt"}})
+    assert status == 201
+    rid = out["change_request_id"]
+    assert _name(engine) == "Acme Traders"  # nothing written before approval
+    status, form = maker.get(f"/los/sanctions/{sid}/edit")
+    assert not form["editable"] and "waiting for approval" in form["reason"] and form["pending"]["maker"] == "priya"
+
+    queue = checker.get("/los/changes", state="PENDING")[1]["requests"]
+    assert [r["change_request_id"] for r in queue] == [rid] and "changes" not in queue[0]
+    detail = checker.get(f"/los/changes/{rid}")[1]
+    assert detail["changes"]["sanction"]["full_name"] == {"old": "Acme Traders", "new": "Acme Traders Pvt"}
+
+    assert maker.post(f"/los/changes/{rid}/approve")[0] == 403  # a maker without the checker role
+    assert checker.post(f"/los/changes/{rid}/approve", comment="ok")[0] == 200
+    assert _name(engine) == "Acme Traders Pvt"
+    assert checker.get(f"/los/changes/{rid}")[1]["state"] == "APPROVED"
+
+
+def test_nobody_approves_their_own_change(setup, engine):
+    make_api, sid = setup
+    UserRepository(engine).set_role("priya", CREDIT_CHECKER, True, "admin")  # both roles
+    priya = make_api().as_user("priya")
+    rid = priya.post("/los/changes", sanction_id=sid, changes={"sanction": {"full_name": "X"}})[1]["change_request_id"]
+    status, err = priya.post(f"/los/changes/{rid}/approve")
+    assert status == 400 and "cannot approve" in err["error"]
+
+
+def test_reject_needs_a_reason_and_the_maker_sees_it(setup, engine):
+    make_api, sid = setup
+    maker, checker = make_api().as_user("priya"), make_api().as_user("ravi")
+    rid = maker.post("/los/changes", sanction_id=sid, changes={"sanction": {"full_name": "X"}})[1]["change_request_id"]
+    assert checker.post(f"/los/changes/{rid}/reject")[0] == 400
+    assert checker.post(f"/los/changes/{rid}/reject", reason="spelling")[0] == 200
+    mine = maker.get("/los/changes", mine=1)[1]["requests"]
+    assert mine[0]["state"] == "REJECTED" and mine[0]["checker_comment"] == "spelling"
+    assert _name(engine) == "Acme Traders"
+
+
+def test_the_maker_withdraws_only_their_own(setup):
+    make_api, sid = setup
+    maker, other = make_api().as_user("priya"), make_api().as_user("asha")
+    rid = maker.post("/los/changes", sanction_id=sid, kind="CANCEL")[1]["change_request_id"]
+    assert other.post(f"/los/changes/{rid}/withdraw")[0] == 400
+    assert maker.post(f"/los/changes/{rid}/withdraw")[0] == 200
+    assert maker.get(f"/los/sanctions/{sid}/edit")[1]["editable"]
+
+
+def test_a_stale_request_asks_to_reload(setup, engine):
+    make_api, sid = setup
+    maker, checker = make_api().as_user("priya"), make_api().as_user("ravi")
+    rid = maker.post("/los/changes", sanction_id=sid, changes={"sanction": {"full_name": "X"}})[1]["change_request_id"]
+    with engine.begin() as conn:  # e.g. the history load changed it meanwhile
+        conn.execute(update(dm_sanction).where(dm_sanction.c.sanction_id == sid).values(row_version=2))
+    assert checker.post(f"/los/changes/{rid}/approve")[0] == 409
+
+
+def test_refusals(setup, engine):
+    make_api, sid = setup
+    maker, nobody = make_api().as_user("priya"), make_api().as_user("asha")
+    consumer = _id(engine, "SR2")
+    assert nobody.post("/los/changes", sanction_id=sid, changes={})[0] == 403  # no maker role
+    status, err = maker.post("/los/changes", sanction_id=consumer, changes={"sanction": {"full_name": "Y"}})
+    assert status == 400 and "commercial" in err["error"]
+    assert not maker.get(f"/los/sanctions/{consumer}/edit")[1]["editable"]
+    assert maker.post("/los/changes", sanction_id=sid, kind="NEW")[0] == 400
+    assert maker.post("/los/changes", changes={})[0] == 400
+    assert maker.post("/los/changes", sanction_id=sid, changes=["x"])[0] == 400
+    assert maker.post("/los/changes", sanction_id=sid, changes={"sanction": {"nope": 1}})[0] == 400
+    assert maker.post("/los/changes", sanction_id=999, changes={})[0] == 404
+    assert maker.get("/los/sanctions/999/edit")[0] == 404
+    assert maker.get("/los/changes/999")[0] == 404 and maker.post("/los/changes/999/approve")[0] == 404
+    assert maker.get("/los/changes", state="LOST")[0] == 400
+    assert maker.get("/los/changes", sanction_id=str(sid))[1]["requests"] == []

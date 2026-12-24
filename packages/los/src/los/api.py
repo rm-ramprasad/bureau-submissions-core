@@ -7,12 +7,22 @@ from functools import wraps
 from typing import Any
 
 from flask import Blueprint, jsonify
+from sqlalchemy import select
 
 from app import audit
 from app.api.auth import admin_only, current_user
-from app.api.common import body, fail, message, svc
+from app.api.common import _tenant_required, arg, body, fail, message, svc
 from app.api.modules import enabled_for_request
-from app.users import CREDIT_ROLES, UserError, UserRepository
+from app.users import CREDIT_CHECKER, CREDIT_MAKER, CREDIT_ROLES, UserError, UserRepository
+from canonical.master import changes
+from canonical.master.tables import (
+    CHANGE_CANCEL,
+    CHANGE_EDIT,
+    REQUEST_PENDING,
+    REQUEST_STATES,
+    SANCTION_APPROVED,
+    dm_sanction,
+)
 from los import MODULE
 
 bp = Blueprint("los", __name__)
@@ -75,3 +85,166 @@ def set_role(username: str, role: str) -> Any:
     audit.record(svc().engine, current_user(), "ROLE_GIVEN" if b["held"] else "ROLE_TAKEN", target=username.lower(),
                  reason=reason[:500], after=role)  # fmt: skip
     return message(f"{CREDIT_ROLES[role]}: {'given to' if b['held'] else 'taken from'} {username.lower()}.")
+
+
+# ---------------------------------------------------------------- change requests (L1-3)
+# Commercial first (owner 2026-12-24): only an entity's sanction can be changed in the LOS for now.
+LOS_PARTY_KINDS = ("ENTITY",)
+
+
+def _need_role(role: str) -> str:
+    """The caller's username when they hold the credit role; 403 otherwise."""
+    user = current_user()
+    if role not in UserRepository(svc().engine).roles(user):
+        fail(f"You need the {CREDIT_ROLES[role]} role (Admin settings, Credit roles).", 403)
+    return user
+
+
+def _sanction(tenant_id: str, sanction_id: int) -> dict[str, Any]:
+    t = dm_sanction.c
+    with svc().engine.connect() as conn:
+        row = conn.execute(select(t.sanction_id, t.sanction_reference_number, t.party_kind, t.status, t.row_version)
+                           .where(t.sanction_id == sanction_id, t.tenant_id == tenant_id)).mappings().one_or_none()  # fmt: skip
+    if row is None:
+        fail(f"No sanction {sanction_id}", 404)
+    return dict(row)
+
+
+def _why_not_editable(sanction: dict[str, Any], pending: list[dict[str, Any]]) -> str | None:
+    if str(sanction["party_kind"]).upper() not in LOS_PARTY_KINDS:
+        return "Only commercial sanctions can be changed in the LOS for now."
+    if sanction["status"] != SANCTION_APPROVED:
+        return f"The sanction is {str(sanction['status']).lower()}."
+    if pending:
+        p = pending[0]
+        return f"A change is waiting for approval (request {p['change_request_id']}, made by {p['maker']})."
+    return None
+
+
+def _run(action: Callable[[], Any]) -> Any:
+    """Call the write service; its refusals become 409 (reload) or 400 with the message."""
+    try:
+        return action()
+    except changes.ChangeConflict as exc:
+        fail(str(exc), 409)
+    except changes.ChangeError as exc:
+        fail(str(exc))
+
+
+@bp.get("/sanctions/<int:sanction_id>/edit")
+@module_on
+def edit_form(sanction_id: int) -> Any:
+    """What the Sanctions page needs to offer a change: may it be changed (and why not), its version, the fields a
+    change may name, the open request. The values and labels come from /api/customers/<id>."""
+    tenant_id = _tenant_required("sanctions")
+    sanction = _sanction(tenant_id, sanction_id)
+    pending = changes.list_requests(svc().engine, tenant_id, state=REQUEST_PENDING, sanction_id=sanction_id)
+    reason = _why_not_editable(sanction, pending)
+    return jsonify(
+        sanction_id=sanction_id, sanction_reference_number=sanction["sanction_reference_number"],
+        status=sanction["status"], row_version=sanction["row_version"], editable=reason is None, reason=reason,
+        pending=pending[0] if pending else None, fields=changes.editable_fields(),
+        roles=sorted(UserRepository(svc().engine).roles(current_user())),
+    )  # fmt: skip
+
+
+@bp.post("/changes")
+@module_on
+def propose() -> Any:
+    """A credit maker proposes a change or a cancellation: {sanction_id, kind: CHANGE | CANCEL, changes, note}.
+    Nothing in the customer tables changes until a credit checker approves it."""
+    tenant_id = _tenant_required("sanctions")
+    maker = _need_role(CREDIT_MAKER)
+    b = body()
+    kind = str(b.get("kind") or CHANGE_EDIT).upper()
+    if kind not in (CHANGE_EDIT, CHANGE_CANCEL):
+        fail("kind must be CHANGE or CANCEL (new sanctions come in L2)")
+    if not isinstance(b.get("sanction_id"), int):
+        fail("sanction_id is required")
+    sanction = _sanction(tenant_id, b["sanction_id"])
+    reason = _why_not_editable(sanction, [])
+    if reason:
+        fail(reason)
+    body_changes = b.get("changes") or {}
+    if kind == CHANGE_EDIT and not isinstance(body_changes, dict):
+        fail("changes must be an object: {sanction: {...}, lists: {...}}")
+    ref = sanction["sanction_reference_number"]
+    request_id = _run(lambda: changes.propose(svc().engine, tenant_id, ref, kind, body_changes, maker))
+    audit.record(svc().engine, maker, "LOS_CHANGE_PROPOSED", tenant_id=tenant_id, target=ref,
+                 after={"change_request_id": request_id, "kind": kind})  # fmt: skip
+    return message(f"Sent for approval (request {request_id}).", 201, change_request_id=request_id)
+
+
+@bp.get("/changes")
+@module_on
+def list_changes() -> Any:
+    """Requests, newest first: ?state=PENDING (the checker's queue), ?mine=1 (the maker's own), ?sanction_id=."""
+    tenant_id = _tenant_required("sanctions")
+    state = (arg("state") or "").upper() or None
+    if state and state not in REQUEST_STATES:
+        fail(f"state must be one of {', '.join(REQUEST_STATES)}")
+    sanction_id = arg("sanction_id")
+    found = changes.list_requests(
+        svc().engine, tenant_id, state=state, maker=current_user() if arg("mine") else None,
+        sanction_id=int(sanction_id) if sanction_id and str(sanction_id).isdigit() else None,
+    )  # fmt: skip
+    return jsonify(requests=found)
+
+
+@bp.get("/changes/<int:change_request_id>")
+@module_on
+def get_change(change_request_id: int) -> Any:
+    """One request with each field's old and new value."""
+    found = changes.get_request(svc().engine, _tenant_required("sanctions"), change_request_id)
+    if found is None:
+        fail(f"No change request {change_request_id}", 404)
+    return jsonify(found)
+
+
+def _own_request(change_request_id: int) -> dict[str, Any]:
+    tenant_id = _tenant_required("sanctions")
+    found = changes.get_request(svc().engine, tenant_id, change_request_id)
+    if found is None:
+        fail(f"No change request {change_request_id}", 404)
+    return found
+
+
+@bp.post("/changes/<int:change_request_id>/approve")
+@module_on
+def approve(change_request_id: int) -> Any:
+    """A credit checker (never the maker) approves: the change is written to the customer tables. 409 = reload."""
+    found = _own_request(change_request_id)
+    checker = _need_role(CREDIT_CHECKER)
+    comment = (body().get("comment") or "").strip() or None
+    _run(lambda: changes.approve(svc().engine, change_request_id, checker, comment=comment))
+    audit.record(svc().engine, checker, "LOS_CHANGE_APPROVED", tenant_id=found["tenant_id"],
+                 target=found["sanction_ref_key"], after={"change_request_id": change_request_id})  # fmt: skip
+    return message(f"Approved: request {change_request_id} is saved.")
+
+
+@bp.post("/changes/<int:change_request_id>/reject")
+@module_on
+def reject(change_request_id: int) -> Any:
+    """A credit checker sends a request back to its maker: {reason} (required)."""
+    found = _own_request(change_request_id)
+    checker = _need_role(CREDIT_CHECKER)
+    reason = (body().get("reason") or "").strip()
+    if not reason:
+        fail("Give the reason for sending it back (the maker sees it).")
+    _run(lambda: changes.reject(svc().engine, change_request_id, checker, reason[:1000]))
+    audit.record(svc().engine, checker, "LOS_CHANGE_REJECTED", tenant_id=found["tenant_id"],
+                 target=found["sanction_ref_key"], reason=reason[:500],
+                 after={"change_request_id": change_request_id})  # fmt: skip
+    return message(f"Sent back: request {change_request_id}.")
+
+
+@bp.post("/changes/<int:change_request_id>/withdraw")
+@module_on
+def withdraw(change_request_id: int) -> Any:
+    """The maker takes back their open request."""
+    found = _own_request(change_request_id)
+    user = current_user()
+    _run(lambda: changes.withdraw(svc().engine, change_request_id, user))
+    audit.record(svc().engine, user, "LOS_CHANGE_WITHDRAWN", tenant_id=found["tenant_id"],
+                 target=found["sanction_ref_key"], after={"change_request_id": change_request_id})  # fmt: skip
+    return message(f"Withdrawn: request {change_request_id}.")
