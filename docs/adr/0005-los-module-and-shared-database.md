@@ -20,8 +20,10 @@ Only rarfincare needs the LOS. Every other client stays Submissions only. In ADR
    both Submissions and the LOS **(owner)**. No fork, no second repository.
 2. **One shared database and schema** (`automn`) **(owner)**. The LOS writes the same `dm_` tables Submissions reads;
    there is no second copy of borrower data.
-3. **All DDL is in the one core migration series** (035 onward), including LOS-only tables. LOS-only tables are
-   prefixed `los_`; they are created for every client and stay empty where the module is off. One
+3. **All DDL is in the one core migration series** (035 onward). **One data model:** every table that holds
+   customer or sanction data is a customer table with the prefix `dm_`, whether the LOS or Submissions needs it
+   (e.g. `dm_sanction_terms`) **(owner)**. Only the LOS *workflow* tables (change requests, templates, generated
+   documents) are prefixed `los_`. All are created for every client and stay empty where the module is off. One
    `schema_migration` ledger, one `migrations.zip`, the same SSMS routine.
 4. **One release covers both** **(owner)**: one tag, one `migrations.zip`; release notes have an "LOS" section.
 
@@ -40,7 +42,7 @@ Only rarfincare needs the LOS. Every other client stays Submissions only. In ADR
 | Edit a migration that is already in a PR | No (standing rule) |
 
 **Enforced in CI:** a guard test scans new migrations and fails on `DROP TABLE`, `DROP COLUMN`, `sp_rename`,
-`ALTER COLUMN` that narrows or adds `NOT NULL`, against any table not prefixed `los_`. The PR label `db-override`
+`ALTER COLUMN` that narrows or adds `NOT NULL`, against any table or column created by an earlier release. The PR label `db-override`
 (owner only) lets a reviewed exception through. Every PR with a migration carries `db-change`.
 
 ### Who writes a sanction
@@ -66,7 +68,7 @@ Only rarfincare needs the LOS. Every other client stays Submissions only. In ADR
     clients see no change. Draft and Submitted sanctions exist only as change requests until approval.
 11. **Snapshot reads:** the database gets `READ_COMMITTED_SNAPSHOT ON` **(owner)**, so an extract reads a consistent
     picture while the credit team edits. One-time setting, run by the owner in SSMS.
-12. **Edit conflicts:** each editable `dm_` and `los_` table gets a `rowversion` column; an approval whose data changed
+12. **Edit conflicts:** each editable `dm_` table gets a `rowversion` column; an approval whose data changed
     underneath is refused with "reload".
 13. **History:** the existing `dm_change_log` records every applied change with maker, checker and time; the LOS
     shows it per field. (System-versioned temporal tables were considered; not needed while every change goes
@@ -84,12 +86,32 @@ Only rarfincare needs the LOS. Every other client stays Submissions only. In ADR
 16. LMS wins for **position** fields (outstanding, DPD, account status: unchanged from ADR 0002). The LOS owns the
     **terms as sanctioned** (amount, rate, tenor, fees, conditions; ADR 0006).
 
+### Retiring the source views (owner 2026-12-23)
+
+The **source views** are `vw_consumer_*` and `vw_commercial_*` (`views/consumer.sql`, `views/commercial.sql`). They
+read the uploaded workbooks (`stg_` tables) and the LMS CR tables. They have two jobs today:
+
+- **(a) `data_source: views`:** a request reads them directly, with its own workbook upload on the Request page.
+- **(b) The upload path into the customer tables:** `stg_` → source views → `sources.master_load` → `dm_`.
+
+Not affected, and kept: the LMS position views (`vw_pos_*`, `views/position.sql`), the label and code views
+(`vw_ref_*`), and the `stg_` tables (L1 history, append only).
+
+| Step | Impact |
+|---|---|
+| 19. Every rarfincare type is on `data_source: master` | Owner check on the Admin page (consumer, commercial, NeSL commercial). Parity was done for consumer and commercial (2026-11-10) |
+| 20. Remove mode (a) | Requests never take a workbook. Removed: `ViewsPipeline` (`app/pipeline/views.py`), `sources/views.py`, the in-request upload (`/api/inputs`), the "source views" choice on the Admin page; client config default becomes `master`. `master_parity` goes too (its job is done). Golden files stay byte identical: they are already proven on the customer-table path (`test_master_golden.py`) |
+| 21. After the last history load (LOS L4), path (b) has no reader for that type | The source views stay in the database, unused and no longer maintained. A later migration may drop them with `db-override` once no type of any client uses them |
+
+**Other clients:** a Submissions-only client still loads its customer tables through uploads (or a configured
+mapping, ADR 0002), so path (b) as a *loader* stays in the product; only mode (a) goes.
+
 ### Planning
 
-17. GitHub labels `track:submissions`, `track:los`, `track:core`, `ops`, `db-change`, `db-override`; milestones
+22. GitHub labels `track:submissions`, `track:los`, `track:core`, `ops`, `db-change`, `db-override`; milestones
     "Core – Shared DB foundation" and "LOS L1" to "LOS L4" **(owner)**. Submissions work for a client deadline goes
     before LOS work.
-18. **Operations bar before LOS L2 goes live** **(owner)**: tested point-in-time restore, agreed uptime, role-based
+23. **Operations bar before LOS L2 goes live** **(owner)**: tested point-in-time restore, agreed uptime, role-based
     access to PII, a support path.
 
 ## Order of work
@@ -112,6 +134,6 @@ Only rarfincare needs the LOS. Every other client stays Submissions only. In ADR
 
 ## Consequences
 
-- Submissions-only clients get a few empty `los_` tables and nullable columns, and nothing else.
+- Submissions-only clients get a few empty tables and nullable columns, and nothing else.
 - A new LOS table needs a core migration and release first; the LOS code then uses it.
-- The app becomes the system of record for rarfincare: downtime now blocks the credit team, hence point 18.
+- The app becomes the system of record for rarfincare: downtime now blocks the credit team, hence point 23.

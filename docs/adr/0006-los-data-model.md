@@ -4,7 +4,9 @@ Date: 2026-12-23 · Status: proposed · Decisions by the owner on 2026-12-23 mar
 
 ## Context
 
-ADR 0005 puts the LOS on the shared `dm_` tables. This ADR lists the fields the LOS must hold. They come from
+ADR 0005 puts the LOS on the shared `dm_` tables: one data model for the LOS and Submissions. The new tables
+below are customer tables too (prefix `dm_`, owner 2026-12-23). The diagram is in
+[data-model.md](../data-model.md). This ADR lists the fields the LOS must hold. They come from
 rarfincare's five document templates, where every placeholder is marked `XXXX` or is a Word merge field:
 
 | Code | Template |
@@ -18,11 +20,11 @@ rarfincare's five document templates, where every placeholder is marked `XXXX` o
 The templates are client documents and are not committed. Each placeholder was matched against migrations 019–034.
 
 **Status codes:** EXISTS = existing column · NEW COL = new nullable column on an existing table · NEW TABLE = new
-`los_` table · DERIVED = calculated when a document is generated, never stored.
+`dm_` table · DERIVED = calculated when a document is generated, never stored.
 
 ## Decision
 
-### Borrower: existing tables plus 4 columns
+### Borrower: existing tables plus 3 columns
 
 | Field | Used in | Status | Where |
 |---|---|---|---|
@@ -31,14 +33,16 @@ The templates are client documents and are not committed. Each placeholder was m
 | Registered office, administration / business office | SL, LA, CG, DH | EXISTS | `dm_sanction_address` (holder_seq 0, by `address_category`) |
 | CIN, PAN | CG | EXISTS | `dm_sanction_identifier` |
 | Sanction letter no. / Credit Arrangement Letter no. | SL, LA, DH | EXISTS | `dm_sanction.sanction_reference_number` **(owner)** |
-| Kind attention: name, designation | SL | NEW COL | `dm_sanction.contact_person_name` NVARCHAR(200), `contact_person_designation` NVARCHAR(100) |
+| Kind attention: name | SL | EXISTS | `dm_sanction.contact_person_name` (migration 030, NeSL) |
+| Kind attention: designation | SL | NEW COL | `dm_sanction.contact_person_designation` NVARCHAR(100) |
 | Borrower's authorised signatory: name, designation | LA, SL | NEW COL | `dm_sanction.authorised_signatory_name` NVARCHAR(200), `authorised_signatory_designation` NVARCHAR(100) |
 
-### `los_sanction_terms`: one row per sanction (NEW TABLE)
+### `dm_sanction_terms`: one row per sanction (NEW TABLE)
 
 | Column | Type | Used in | Note |
 |---|---|---|---|
 | `sanction_id`, `sanction_ref_key` | key | | PK, FK `dm_sanction` |
+| (repayment frequency) | | LA | EXISTS `dm_sanction.payment_frequency` (migration 028); not repeated here |
 | `sanction_date` | DATE | SL, DH, LA | |
 | `loan_type` | ref code | SL, LA | e.g. Unsecured Business Loan |
 | `facility_name` | ref code | SL, DH | Nature of facility |
@@ -47,7 +51,6 @@ The templates are client documents and are not committed. Each placeholder was m
 | `interest_rate` | DECIMAL(5,2) | SL, LA, CG | % p.a. |
 | `interest_type` | ref code | SL | fixed / floating / hybrid |
 | `tenor_months` | INT | SL | |
-| `repayment_frequency` | ref code | LA | |
 | `repayment_terms` | NVARCHAR(1000) | SL, LA, DH | |
 | `emi_count` | INT | SL, LA | |
 | `emi_amount` | DECIMAL(18,2) | SL, LA | Words DERIVED |
@@ -63,7 +66,7 @@ The templates are client documents and are not committed. Each placeholder was m
 | `execution_date` | DATE | all | Separate from `agreement_date`; they can differ **(owner)** |
 | `row_version` | ROWVERSION | | ADR 0005 point 12 |
 
-### `los_sanction_fee`: one row per fee (NEW TABLE)
+### `dm_sanction_fee`: one row per fee (NEW TABLE)
 
 | Column | Type | Note |
 |---|---|---|
@@ -77,23 +80,23 @@ The templates are client documents and are not committed. Each placeholder was m
 | `gst_extra` | BIT | "+ GST" / "+ applicable taxes" |
 | `include_in_apr` | BIT | Default from the fee code |
 
-### `los_existing_facility`: rows (NEW TABLE)
+### `dm_sanction_existing_facility`: rows (NEW TABLE)
 
 `sanction_id`, `seq`, `facility_name`, `limit_amount` DECIMAL(18,2), `outstanding_amount` DECIMAL(18,2),
 `as_of_date` DATE. Feeds the "existing facilities" table in the SL.
 
-### `los_sanction_condition`: rows (NEW TABLE)
+### `dm_sanction_condition`: rows (NEW TABLE)
 
 `sanction_id`, `seq`, `kind` (specific / precedent / subsequent / covenant), `text` NVARCHAR(2000), `due_date` DATE,
 `status` (open / met / waived). Feeds "Specific Condition" (SL) and conditions precedent (LA).
 
-### Security: 1 column plus `los_security_asset` (NEW TABLE)
+### Security: existing tables plus 2 columns
 
 | Field | Used in | Status |
 |---|---|---|
 | Primary / collateral security description | SL, LA, DH | NEW COL `dm_sanction_security.description` NVARCHAR(2000). Primary vs collateral is the existing `security_classification` |
 | Security value | | EXISTS `security_value` |
-| Hypothecated assets (schedule to the deed) | DH | NEW TABLE `los_security_asset`, one row per asset **(owner)**: `sanction_id`, `security_seq`, `seq`, `asset_description`, `asset_type` (ref code), `identification` (serial / registration no.), `location`, `value` |
+| Hypothecated assets (schedule to the deed), one row per asset **(owner)** | DH | EXISTS `dm_sanction_nesl_security` (migration 030): already one row per asset with `asset_type`, `asset_id` (serial / registration no.), `description`, `security_value`, `charge_type`, `cersai_id`. NEW COL `location` NVARCHAR(200). The name says NeSL, but it becomes the sanction's asset list for every type; a rename is not allowed (ADR 0005), so a view `vw_sanction_security_asset` gives it a neutral name |
 
 ### Guarantors: existing table plus 8 columns
 
@@ -118,14 +121,14 @@ Amount in lakhs, amounts in words (Indian numbering), total fee, guarantor age, 
 
 **APR (provisional, owner 2026-12-23):** the annualised internal rate of return of the net amount (sanctioned
 amount minus the upfront fees with `include_in_apr`, with GST where `gst_extra`) against the EMI schedule
-(`emi_count` × `emi_amount`, by `repayment_frequency`): APR = (1 + periodic IRR)^periods per year − 1, in the
+(`emi_count` × `emi_amount`, by `dm_sanction.payment_frequency`): APR = (1 + periodic IRR)^periods per year − 1, in the
 style of the RBI Key Fact Statement. To be checked against a real rarfincare KFS when the owner shares one. The
 value used is stored with the generated document.
 
 ### Ref lists (new `ref_code` groups)
 
-`loan_type`, `facility`, `interest_type`, `repayment_frequency`, `fee_code`, `fee_basis`, `fee_frequency`,
-`fee_payable_to`, `condition_kind`, `asset_type`, `relative_type`.
+`loan_type`, `facility`, `interest_type`, `fee_code`, `fee_basis`, `fee_frequency`,
+`fee_payable_to`, `condition_kind`, `relative_type` (asset types already exist for NeSL).
 
 ### Template clean-up (LOS L3, not schema)
 
@@ -138,9 +141,13 @@ value used is stored with the generated document.
 
 ## Summary of schema changes
 
-- **5 new tables:** `los_sanction_terms`, `los_sanction_fee`, `los_existing_facility`, `los_sanction_condition`,
-  `los_security_asset` (plus `los_change_request` from ADR 0005).
-- **13 new nullable columns:** `dm_sanction` 4, `dm_sanction_security` 1, `dm_sanction_guarantor` 8.
+- **4 new customer tables:** `dm_sanction_terms`, `dm_sanction_fee`, `dm_sanction_existing_facility`,
+  `dm_sanction_condition` (plus the LOS workflow tables from ADR 0005, prefix `los_`).
+- **13 new nullable columns:** `dm_sanction` 3, `dm_sanction_security` 1, `dm_sanction_nesl_security` 1,
+  `dm_sanction_guarantor` 8.
+- **Terms per sanction vs per account:** `dm_sanction_terms` holds the terms *as sanctioned* (LOS).
+  `dm_sanction_account` keeps the per-account static fields from the LMS (amount, rate, tenure, EMI per disbursed
+  account); LMS wins for those in Submissions (ADR 0005 point 16).
 - Nothing dropped, renamed or narrowed: Submissions is unaffected (ADR 0005 rules).
 - Migration numbers are given when the PRs are written (ADR 0005 foundation first, from 035).
 
