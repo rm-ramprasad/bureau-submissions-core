@@ -285,10 +285,12 @@ def save_upload(engine: Engine, row: Any) -> tuple[bool, str, str | None]:
     left_out = sum(1 for i in res.items if i["code"] == "NO_BORROWER")
     held = len({i.get("sanction_reference_number") or i.get("account_number") or i["message"]
                 for i in res.items if i["code"] in HELD_CODES})  # fmt: skip
+    waiting = sum(1 for i in res.items if i["code"] == "PENDING_CHANGE")
     summary = (f"sanctions {res.sanctions_added} added, {res.sanctions_updated} updated; accounts "
                f"{res.accounts_added} added, {res.accounts_updated} updated; {res.changes} values changed"
                + (f"; {left_out} account(s) not saved" if left_out else "")
                + (f"; {held} held back for a key problem (see Not saved)" if held else "")
+               + (f"; {waiting} held back: a change waits for approval in the LOS (see Not saved)" if waiting else "")
                + ("; many values cleared" if any(i["code"] == "MANY_CLEARED" for i in res.items) else ""))  # fmt: skip
     _items(engine, load_id, res.items)
     _stage(engine, load_id, SAVING, applied_at=utcnow(), apply_summary=summary[:1000])

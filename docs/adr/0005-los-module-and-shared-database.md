@@ -60,8 +60,13 @@ label `db-override`, which only the owner adds. Every PR with a migration carrie
    (`los_change_request`: field-level old and new values, maker, time). The `dm_` tables are not touched until a
    checker approves; the change is then applied in one transaction. A rejected change goes back to the maker with a
    comment. One open change request per sanction.
-9. **One core write service** applies approved changes and history loads alike (same checks, same change log). The
-   LOS never writes SQL to `dm_` tables directly.
+9. **One core write service** (`canonical.master.changes`: propose, approve, reject, withdraw) writes approved
+   changes; uploads keep `canonical.master.apply`. Both write the change log and raise `row_version`. The LOS never
+   writes SQL to `dm_` tables directly. Rows the LOS writes carry `load_id` 0 (not an upload), and each change-log
+   row links to its request (`dm_change_log.change_request_id`, migration 036).
+9a. **An upload holds back a sanction with an open change request** **(owner 2026-12-24)**: that sanction is not
+   saved, listed as PENDING_CHANGE (who made the change, when) on the review screen and the upload's details page;
+   the rest of the file is saved. The save checks again as it writes; `row_version` catches anything left.
 
 ### What Submissions reads
 
