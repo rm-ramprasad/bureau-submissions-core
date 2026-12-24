@@ -7,6 +7,8 @@ a configuration version (app.configstore.store). A missing row means the product
 - data_source: retired (ADR 0005, owner 2026-12-23). Every type with a customer-table model builds its snapshot from
   the customer tables + account position; there is no choice. A stored row is ignored; an old configuration export
   that still has the setting imports without it.
+- modules (ADR 0005): the optional modules the NBFC switched on, e.g. ["LOS"] (default: none). A module also has
+  to be in the release package (installed) before it can be switched on.
 - nesl_creditor (owner 2026-12-06, NeSL step 3b): the NBFC as creditor in the NeSL Commercial file's header row:
   {"name", "pan", "gstin", "billing_address", "email"}. The PAN also names the file (<PAN>_<MMDDYYYY>_<nnn>.csv).
 """
@@ -32,7 +34,7 @@ client_setting = Table(
     Column("updated_at", DateTime, nullable=False),
 )
 
-NAMES = ("reporting_cycles", "nesl_creditor")
+NAMES = ("reporting_cycles", "nesl_creditor", "modules")
 RETIRED = ("data_source",)  # accepted in old configuration exports, ignored
 
 
@@ -142,3 +144,20 @@ def nesl_creditor(engine: Engine, tenant_id: str | None) -> dict[str, str] | Non
     """The NBFC's NeSL creditor details, or None when not set yet (a NeSL file cannot be made without them)."""
     value = get_all(engine, tenant_id).get("nesl_creditor") if tenant_id else None
     return value if isinstance(value, dict) else None
+
+
+# ---------------------------------------------------------------- optional modules (ADR 0005)
+def enabled_modules(engine: Engine, tenant_id: str) -> list[str]:
+    """The modules this NBFC switched on (names, upper case); none when not set."""
+    return list(get_all(engine, tenant_id).get("modules") or [])
+
+
+def check_modules(values: object, known: set[str] | None = None) -> list[str]:
+    """Module names, checked (upper case, no repeats; `known` = the installed ones when given)."""
+    if not isinstance(values, list) or not all(isinstance(v, str) and v.strip() for v in values):
+        raise ValueError("modules must be a list of module names")
+    names = sorted({v.strip().upper() for v in values})
+    unknown = [n for n in names if known is not None and n not in known]
+    if unknown:
+        raise ValueError(f"Module(s) not in this release: {', '.join(unknown)}")
+    return names

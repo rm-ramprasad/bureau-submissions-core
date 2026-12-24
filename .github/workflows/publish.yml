@@ -40,6 +40,14 @@ jobs:
           gh release download "$VERSION" --pattern '*.zip' --dir release
           gh release view "$VERSION" --json body --jq .body > release/notes.md
           echo "TARGET=$(jq -er .repo "installs/$CLIENT/install.json")" >> "$GITHUB_ENV"
+          # Optional modules (ADR 0005): a client with "modules": ["los"] gets the package with the LOS module, as its
+          # function.zip; every other client gets the package without it. The client's Deploy is unchanged.
+          if jq -e '(.modules // []) | index("los")' "installs/$CLIENT/install.json" >/dev/null; then
+            [ -f release/function-los.zip ] || { echo "$VERSION has no function-los.zip (released before the LOS module)" >&2; exit 1; }
+            mv release/function-los.zip release/function.zip
+          else
+            rm -f release/function-los.zip
+          fi
       - name: Deployment repository files (Deploy workflow, scripts, README, install.json)
         env:
           TOKEN: ${{ secrets[format('INSTALL_TOKEN_{0}', inputs.client)] }}

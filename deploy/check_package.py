@@ -5,7 +5,8 @@
 <shell> is the cloud the package is for (azure today; aws when shell_aws exists). The check fails the release when
 function.zip holds another cloud's parts, a repository package the shell does not depend on (an unlisted module),
 a dropped database dialect or a secret, or misses a part the shell needs; and when migrations.zip holds anything but
-the shell's top-level SQL files.
+the shell's top-level SQL files. function-los.zip (ADR 0005) is checked the same way, and must also hold the optional
+los module; function.zip must not.
 """
 
 from __future__ import annotations
@@ -43,13 +44,19 @@ def repo_package_names(root: Path = REPO_PACKAGES) -> set[str]:
     return names
 
 
-def check_function_zip(names: list[str], shell: str, repo_packages: set[str]) -> list[str]:
+OPTIONAL_MODULES = {"function.zip": set(), "function-los.zip": {"los"}}  # zip -> optional modules it must hold
+
+
+def check_function_zip(
+    names: list[str], shell: str, repo_packages: set[str], modules: frozenset[str] = frozenset()
+) -> list[str]:
     rules = SHELLS[shell]
+    required = rules["required"] | modules
     top = {n[len(SITE) :].split("/", 1)[0] for n in names if n.startswith(SITE) and "/" in n[len(SITE) :]}
-    problems = [f"missing {p}" for p in sorted(rules["required"] - top)]
+    problems = [f"missing {p}" for p in sorted(required - top)]
     problems += [f"missing {f}" for f in sorted(rules["files"] - set(names))]
     problems += [f"another cloud's or a dropped library: {p}" for p in sorted(rules["forbidden"] & top)]
-    unlisted = (repo_packages & top) - rules["required"]
+    unlisted = (repo_packages & top) - required
     problems += [f"repository package the {shell} shell does not depend on: {p}" for p in sorted(unlisted)]
     for n in names:
         base = n.rsplit("/", 1)[-1]
@@ -72,10 +79,12 @@ def check(shell: str, dist: Path) -> list[str]:
     if shell not in SHELLS:
         return [f"unknown shell {shell!r}: one of {', '.join(SHELLS)}"]
     problems = []
-    for zip_name, checker in (
-        ("function.zip", lambda n: check_function_zip(n, shell, repo_package_names())),
-        ("migrations.zip", check_migrations_zip),
-    ):
+    checks: list[tuple[str, object]] = [
+        (zip_name, lambda n, m=frozenset(mods): check_function_zip(n, shell, repo_package_names(), m))
+        for zip_name, mods in OPTIONAL_MODULES.items()
+    ]
+    checks.append(("migrations.zip", check_migrations_zip))
+    for zip_name, checker in checks:
         path = dist / zip_name
         if not path.is_file():
             problems.append(f"{zip_name} not built")

@@ -30,8 +30,18 @@ GOOD = [
 ]
 
 
-def _dist(tmp_path: Path, function: list[str], migrations: list[str] | None = None) -> Path:
-    for name, entries in (("function.zip", function), ("migrations.zip", migrations or ["001_baseline.sql"])):
+LOS = S + "los/__init__.py"
+
+
+def _dist(
+    tmp_path: Path, function: list[str], migrations: list[str] | None = None, with_los: list[str] | None = None
+) -> Path:
+    """function.zip, function-los.zip (by default the same plus the los module) and migrations.zip."""
+    for name, entries in (
+        ("function.zip", function),
+        ("function-los.zip", [*function, LOS] if with_los is None else with_los),
+        ("migrations.zip", migrations or ["001_baseline.sql"]),
+    ):
         with zipfile.ZipFile(tmp_path / name, "w") as z:
             for e in entries:
                 z.writestr(e, "")
@@ -69,7 +79,10 @@ def test_foreign_parts_fail(tmp_path: Path, extra: str, message: str) -> None:
 def test_an_unlisted_repository_package_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cp, "repo_package_names", lambda: {"app", "shell_azure", "lms_mapping"})
     problems = cp.check("azure", _dist(tmp_path, [*GOOD, S + "lms_mapping/__init__.py"]))
-    assert problems == ["function.zip: repository package the azure shell does not depend on: lms_mapping"]
+    assert problems == [
+        "function.zip: repository package the azure shell does not depend on: lms_mapping",
+        "function-los.zip: repository package the azure shell does not depend on: lms_mapping",
+    ]
 
 
 def test_missing_parts_fail(tmp_path: Path) -> None:
@@ -88,7 +101,21 @@ def test_migrations_hold_only_top_level_sql(tmp_path: Path) -> None:
 
 def test_unknown_shell_and_missing_zips(tmp_path: Path) -> None:
     assert cp.check("gcp", tmp_path) == ["unknown shell 'gcp': one of azure"]
-    assert cp.check("azure", tmp_path) == ["function.zip not built", "migrations.zip not built"]
+    assert cp.check("azure", tmp_path) == [
+        "function.zip not built",
+        "function-los.zip not built",
+        "migrations.zip not built",
+    ]
+
+
+def test_only_the_los_package_holds_the_los_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cp, "repo_package_names", lambda: {"app", "shell_azure", "los"})
+    assert cp.check("azure", _dist(tmp_path, GOOD)) == []
+    problems = cp.check("azure", _dist(tmp_path, [*GOOD, LOS], with_los=GOOD))
+    assert problems == [
+        "function.zip: repository package the azure shell does not depend on: los",
+        "function-los.zip: missing los",
+    ]
 
 
 def test_main_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

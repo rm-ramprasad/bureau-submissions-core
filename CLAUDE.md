@@ -5,7 +5,7 @@ shells. Design: `docs/requirements.md`. Plan and status: `docs/PLAN.md` and the 
 
 ## Rules
 
-- **Layers** (enforced by `lint-imports`): `shell_*` → `app` → `sources` → `canonical` → `bureau_core`;
+- **Layers** (enforced by `lint-imports`): `shell_*` → `los` (optional module, ADR 0005) → `app` → `sources` → `canonical` → `bureau_core`;
   `clientconfig` stands alone. Cloud SDKs (`azure.*`, `boto3`) only in `shell_*`.
 - **Workflow:** one branch and PR per numbered step (owner decision 2026-11-06), strictly in order; PR with the template filled in, CI green.
   The owner (a data engineer, not a web developer) does not review code: each PR opens with **Decide / Risk / Merge

@@ -34,6 +34,13 @@ document.addEventListener("alpine:init", () => {
       await this.send(`/admin/bureaus/${s.submission_type}/${s.bureau_code}/active`, { active, reason });
     },
 
+    async switchModule(m, event) {
+      const enabled = event.target.checked;
+      const reason = prompt(`Reason for switching ${m.label} ${enabled ? "on" : "off"} (kept in the audit trail):`);
+      if (!reason) { event.target.checked = !enabled; return; }
+      await this.send(`/admin/modules/${m.module}`, { enabled, reason });
+    },
+
     async saveCycles() {
       await this.send("/admin/cycles", { cycles: this.cycles, reason: this.cyclesReason });
       this.cyclesReason = "";

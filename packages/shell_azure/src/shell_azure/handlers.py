@@ -83,7 +83,18 @@ def flask_app() -> Flask:
     services = ApiServices.build(engine(), store(), dispatcher(), exports(), tenant=s.tenant)
     config, groups = s.sign_in()
     identify = identity_provider(s.auth, config, groups)
-    return create_app(services, identify, s.frontend_dir)
+    app = create_app(services, identify, s.frontend_dir)
+    _register_modules(app)
+    return app
+
+
+def _register_modules(app: Flask) -> None:
+    """Optional modules (ADR 0005) in this release package: only a client with modules ["los"] has the los package."""
+    try:
+        import los
+    except ModuleNotFoundError:
+        return
+    los.register(app)
 
 
 # ---------------------------------------------------------------- workers
