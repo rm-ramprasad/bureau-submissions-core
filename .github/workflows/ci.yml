@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]  # the label db-override reruns the checks
   push:
     branches: [main]
 
@@ -33,6 +34,17 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy packages
       - run: uv run lint-imports
+      - name: Shared-database exceptions need the owner's label db-override (ADR 0005)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          OVERRIDE: ${{ contains(github.event.pull_request.labels.*.name, 'db-override') }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          if git diff --name-only "$BASE" HEAD | grep -q 'migrations/azure/guard_exceptions.txt$' && [ "$OVERRIDE" != "true" ]; then
+            echo "::error::guard_exceptions.txt changed: the owner adds the label db-override after reviewing the exception."
+            exit 1
+          fi
       - name: Release artifacts build (deploy/build.sh, as the Release workflow)
         run: deploy/build.sh ci
 
