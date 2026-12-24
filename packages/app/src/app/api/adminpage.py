@@ -10,6 +10,7 @@ from __future__ import annotations
 from flask import jsonify
 
 from app import audit
+from app.api import modules
 from app.api.auth import admin_only, current_user
 from app.api.common import CYCLE_LABELS, _tenant_required, body, bp, fail, message, svc
 from app.api.config import versioned
@@ -44,6 +45,7 @@ def admin_settings():
     tenant_id = _tenant_required("settings")
     profiles = s.bureaus.list(tenant_id, active_only=False)
     on = set(client_settings.enabled_cycles(s.engine, tenant_id))
+    switched_on = set(client_settings.enabled_modules(s.engine, tenant_id))
     return jsonify(
         tenant_id=tenant_id,
         types=[{"value": str(t), "label": descriptor(t).label} for t in SubmissionType],
@@ -60,6 +62,10 @@ def admin_settings():
         cycles=[
             {"value": c.value, "label": CYCLE_LABELS.get(c, c.value), "help": CYCLE_HELP[c], "enabled": c in on}
             for c in ReportingCycle
+        ],
+        modules=[
+            {"module": m, "label": label, "enabled": m in switched_on}
+            for m, label in sorted(modules.installed().items())
         ],
     )
 
@@ -91,6 +97,30 @@ def switch_bureau(submission_type: str, bureau_code: str):
     versioned(tenant_id, "BUREAU_SWITCHED", target, reason)
     state = "on" if active else "off (past files are kept)"
     return message(f"{current.display_name} for {submission_type.title()} is {state}. Applies to new files.")
+
+
+@bp.post("/admin/modules/<module>")
+@admin_only
+def save_module(module: str):
+    """Switch an installed optional module on or off for the NBFC: {enabled: true | false, reason}."""
+    s, b = svc(), body()
+    tenant_id = _tenant_required("modules")
+    name = module.upper()
+    if name not in modules.installed():
+        fail(f"{module} is not in this release", 404)
+    if not isinstance(b.get("enabled"), bool):
+        fail("enabled must be true or false")
+    before = client_settings.enabled_modules(s.engine, tenant_id)
+    after = sorted(set(before) | {name}) if b["enabled"] else [m for m in before if m != name]
+    if after == before:
+        return message("Nothing changed.")
+    reason = _reason()
+    client_settings.put(s.engine, tenant_id, "modules", after or None, current_user())
+    audit.record(s.engine, current_user(), "MODULES_CHANGED", tenant_id=tenant_id, target=name, reason=reason,
+                 before=before, after=after)  # fmt: skip
+    versioned(tenant_id, "MODULES_CHANGED", f"modules/{name}", reason)
+    label = modules.installed()[name]
+    return message(f"{label}: {'on' if b['enabled'] else 'off'}.")
 
 
 @bp.post("/admin/cycles")

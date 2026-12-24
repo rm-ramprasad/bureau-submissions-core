@@ -60,6 +60,18 @@
         </div>
       </div>
 
+      <div class="panel" x-show="data.modules?.length">
+        <h2>Modules</h2>
+        <p class="muted">Optional parts of the app in this release. A module switched on shows its pages and actions to
+          everyone; switching it off hides them again and keeps its data.</p>
+        <div class="choices">
+          <template x-for="m in data.modules" :key="m.module">
+            <label><input type="checkbox" :checked="m.enabled" :disabled="!canEdit() || busy" @change="switchModule(m, $event)">
+              <span x-text="m.label"></span></label>
+          </template>
+        </div>
+      </div>
+
       <div class="panel">
         <h2>NeSL creditor</h2>
         <p class="muted">The creditor details of the NeSL file are on the NeSL profile on the <a href="bureaus.html">Bureaus</a> page.</p>

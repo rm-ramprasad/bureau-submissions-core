@@ -1,5 +1,6 @@
 {
   "client": "rarfincare",
+  "modules": ["los"],
   "repo": "birarfincare/bureau-submissions-deploy",
   "resource_group": "rg-bureau-submissions",
   "function_app": "bsub-func-73vcgqid4kh3c",

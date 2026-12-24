@@ -7,6 +7,7 @@ from datetime import date
 from flask import g, jsonify, request
 
 from app import audit
+from app.api import modules
 from app.api.auth import current_user
 from app.api.common import (
     CYCLE_LABELS,
@@ -43,6 +44,7 @@ def me():
         display_name=i.display_name,
         email=i.email,
         is_admin=i.is_admin,
+        modules=modules.enabled_for_request(svc().engine),  # optional modules on for this NBFC (menu items)
         last_login_at=user.last_login_at if user else None,
     )  # the previous sign-in, for the welcome
 

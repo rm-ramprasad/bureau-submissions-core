@@ -44,6 +44,12 @@ with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
 PY
 }
 zipdir dist/function dist/function.zip
+# function-los.zip (ADR 0005): the same package plus the optional los module, for clients with "modules": ["los"] in
+# installs/<client>/install.json (Publish picks it). Its dependencies are all in the package already.
+uv build --quiet --package los --wheel --out-dir dist/wheels-los
+uv pip install --quiet --target "$site" --no-deps --python-platform x86_64-manylinux_2_28 --python-version 3.14 \
+  dist/wheels-los/*.whl
+zipdir dist/function dist/function-los.zip
 zipdir frontend dist/web.zip "**/*" config.json
 # the migrations as the owner runs them in SSMS: each wrapped to run all or nothing and record itself (no mark_applied)
 uv run --no-sync python -m canonical.migrate ssms dist/migrations

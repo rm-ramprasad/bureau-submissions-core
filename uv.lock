@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.14.*"
 
 [manifest]
@@ -9,6 +9,7 @@ members = [
     "bureau-submissions-core-workspace",
     "canonical",
     "clientconfig",
+    "los",
     "shell-azure",
     "sources",
 ]
@@ -216,6 +217,7 @@ dependencies = [
     { name = "bureau-core" },
     { name = "canonical" },
     { name = "clientconfig" },
+    { name = "los" },
     { name = "shell-azure" },
     { name = "sources" },
 ]
@@ -242,14 +244,13 @@ requires-dist = [
     { name = "bureau-core", editable = "packages/bureau_core" },
     { name = "canonical", editable = "packages/canonical" },
     { name = "clientconfig", editable = "packages/clientconfig" },
+    { name = "los", editable = "packages/los" },
     { name = "shell-azure", editable = "packages/shell_azure" },
     { name = "sources", editable = "packages/sources" },
 ]
 
 [package.metadata.requires-dev]
-db = [
-    { name = "pyodbc", specifier = ">=5.5.0" },
-]
+db = [{ name = "pyodbc", specifier = ">=5.5.0" }]
 dev = [
     { name = "hypothesis", specifier = ">=6.170.17" },
     { name = "import-linter", specifier = ">=2.17" },
@@ -817,6 +818,25 @@ wheels = [
 ]
 
 [[package]]
+name = "los"
+version = "0.1.0"
+source = { editable = "packages/los" }
+dependencies = [
+    { name = "app" },
+    { name = "canonical" },
+    { name = "flask" },
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "app", editable = "packages/app" },
+    { name = "canonical", editable = "packages/canonical" },
+    { name = "flask", specifier = ">=3,<4" },
+    { name = "sqlalchemy", specifier = ">=2.0,<3" },
+]
+
+[[package]]
 name = "markdown-it-py"
 version = "4.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1259,6 +1279,11 @@ dependencies = [
     { name = "pyodbc" },
 ]
 
+[package.optional-dependencies]
+los = [
+    { name = "los" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "app", editable = "packages/app" },
@@ -1266,8 +1291,10 @@ requires-dist = [
     { name = "azure-identity", specifier = ">=1.19,<2" },
     { name = "azure-storage-blob", specifier = ">=12.24,<13" },
     { name = "azure-storage-queue", specifier = ">=12.12,<13" },
+    { name = "los", marker = "extra == 'los'", editable = "packages/los" },
     { name = "pyodbc", specifier = ">=5.5.0,<6" },
 ]
+provides-extras = ["los"]
 
 [[package]]
 name = "sortedcontainers"

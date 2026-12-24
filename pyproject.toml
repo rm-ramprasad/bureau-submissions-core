@@ -3,7 +3,7 @@
 name = "bureau-submissions-core-workspace"
 version = "0.0.0"
 requires-python = ">=3.14,<3.15"
-dependencies = ["bureau-core", "canonical", "sources", "clientconfig", "app", "shell-azure"]
+dependencies = ["bureau-core", "canonical", "sources", "clientconfig", "app", "los", "shell-azure"]
 
 [tool.uv]
 package = false
@@ -17,6 +17,7 @@ canonical = { workspace = true }
 sources = { workspace = true }
 clientconfig = { workspace = true }
 app = { workspace = true }
+los = { workspace = true }
 shell-azure = { workspace = true }
 
 [dependency-groups]
@@ -78,7 +79,7 @@ known-first-party = ["bureau_core", "canonical", "sources", "clientconfig", "app
 [tool.mypy]
 python_version = "3.14"
 strict = true
-mypy_path = "packages/bureau_core/src:packages/canonical/src:packages/sources/src:packages/clientconfig/src:packages/app/src:packages/shell_azure/src"
+mypy_path = "packages/bureau_core/src:packages/canonical/src:packages/sources/src:packages/clientconfig/src:packages/app/src:packages/los/src:packages/shell_azure/src"
 explicit_package_bases = true
 exclude = ["/tests/"]
 
@@ -99,24 +100,24 @@ disallow_any_generics = false
 
 # Layer rules (requirements.md §1): enforced in CI by `lint-imports`.
 [tool.importlinter]
-root_packages = ["bureau_core", "canonical", "sources", "clientconfig", "app", "shell_azure"]
+root_packages = ["bureau_core", "canonical", "sources", "clientconfig", "app", "los", "shell_azure"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Layers: shell -> app -> sources -> canonical -> bureau_core"
+name = "Layers: shell -> optional modules (los) -> app -> sources -> canonical -> bureau_core"
 type = "layers"
-layers = ["shell_azure", "app", "sources", "canonical", "bureau_core"]
+layers = ["shell_azure", "los", "app", "sources", "canonical", "bureau_core"]
 
 [[tool.importlinter.contracts]]
 name = "clientconfig is independent of the layers"
 type = "forbidden"
 source_modules = ["clientconfig"]
-forbidden_modules = ["bureau_core", "canonical", "sources", "app", "shell_azure"]
+forbidden_modules = ["bureau_core", "canonical", "sources", "app", "los", "shell_azure"]
 
 [[tool.importlinter.contracts]]
 name = "Only the shell imports a cloud SDK"
 type = "forbidden"
-source_modules = ["bureau_core", "canonical", "sources", "clientconfig", "app"]
+source_modules = ["bureau_core", "canonical", "sources", "clientconfig", "app", "los"]
 forbidden_modules = ["azure", "boto3", "botocore"]
 allow_indirect_imports = true
 

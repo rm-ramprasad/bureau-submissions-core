@@ -649,6 +649,7 @@ def test_sso_requires_a_registered_active_user(sso, engine):
         "display_name": "Asha K",
         "email": "asha.k@company.in",
         "is_admin": True,
+        "modules": [],
         "last_login_at": None,
     }  # never signed in before
     UserRepository(engine).set_active("asha.k", False)
