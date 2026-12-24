@@ -389,6 +389,7 @@ table.nested th, table.nested td { padding: 6px 10px; font-size: 12.5px; }
   border-radius: 50%; background: transparent; color: var(--muted); border: 1px solid var(--line); }
 .bell-button:hover { background: var(--soft); color: var(--text, inherit); }
 .bell-button .icon { width: 20px; height: 20px; }
+.nav-count { margin-left: auto; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--accent, #b42318); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
 .bell-count { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
   background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .bell-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: 380px; max-height: 70vh; overflow-y: auto;
