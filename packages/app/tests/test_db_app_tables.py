@@ -18,7 +18,7 @@ from app.reconciliation import (
     reconciliation_summary,
 )
 from app.requests.tables import submission_request
-from app.users import app_user
+from app.users import app_user, los_user_role
 from app.validation.tables import (
     record_outcome,
     validation_finding,
@@ -46,7 +46,7 @@ def test_app_tables_match_the_migrated_schema():
             validation_rule, validation_policy, validation_parameter, validation_finding, validation_summary,
             record_outcome, submission_adjustment, snapshot_adjustment, snapshot_adjustment_effect,
             reconciliation_summary, reconciliation_check, reconciliation_column, reconciliation_mismatch,
-            config_version, client_setting,
+            config_version, client_setting, los_user_role,
         ],
     )  # fmt: skip
     engine.dispose()

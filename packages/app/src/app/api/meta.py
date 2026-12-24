@@ -45,6 +45,7 @@ def me():
         email=i.email,
         is_admin=i.is_admin,
         modules=modules.enabled_for_request(svc().engine),  # optional modules on for this NBFC (menu items)
+        roles=sorted(UserRepository(svc().engine).roles(i.username)) if user else [],  # LOS credit roles
         last_login_at=user.last_login_at if user else None,
     )  # the previous sign-in, for the welcome
 

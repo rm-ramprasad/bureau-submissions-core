@@ -72,6 +72,26 @@
         </div>
       </div>
 
+      <div class="panel" x-show="credit">
+        <h2>Credit roles (LOS)</h2>
+        <p class="muted">A credit maker proposes new sanctions and changes; a credit checker approves or rejects them.
+          One person may hold both, but nobody can approve their own change.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>User</th><th>E-mail</th><template x-for="r in credit?.roles || []" :key="r.role"><th x-text="r.label"></th></template></tr></thead>
+          <tbody>
+            <template x-for="u in credit?.users || []" :key="u.username">
+              <tr :class="{ muted: !u.is_active }">
+                <td x-text="u.display_name + (u.is_active ? '' : ' (inactive)')"></td><td x-text="u.email || ''"></td>
+                <template x-for="r in credit.roles" :key="r.role">
+                  <td><input type="checkbox" :checked="u.roles.includes(r.role)" :disabled="!canEdit() || busy"
+                             :aria-label="r.label + ' for ' + u.display_name" @change="switchRole(u, r, $event)"></td>
+                </template>
+              </tr>
+            </template>
+          </tbody>
+        </table></div>
+      </div>
+
       <div class="panel">
         <h2>NeSL creditor</h2>
         <p class="muted">The creditor details of the NeSL file are on the NeSL profile on the <a href="bureaus.html">Bureaus</a> page.</p>
