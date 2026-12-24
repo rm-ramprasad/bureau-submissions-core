@@ -99,6 +99,7 @@ button:hover, .button:hover { filter: brightness(1.05); text-decoration: none; }
 button.secondary, .button.secondary { background: #fff; color: var(--text); border-color: var(--line); }
 button.small { padding: 3px 10px; font-size: 12.5px; font-weight: 500; }
 .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+.panel.sticky { position: sticky; top: 0; z-index: 5; }  /* LOS change form: the send bar stays in view */
 .hint { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
 .disabled { color: #a3a9b5; }
 .error-text { color: var(--bad); white-space: pre-wrap; }

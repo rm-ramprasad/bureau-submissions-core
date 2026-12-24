@@ -49,6 +49,8 @@ def test_maker_proposes_and_checker_approves(setup, engine):
     status, form = maker.get(f"/los/sanctions/{sid}/edit")
     assert status == 200 and form["editable"] and form["roles"] == [CREDIT_MAKER] and form["row_version"] == 1
     assert "full_name" in form["fields"]["sanction"] and "dm_sanction_address" in form["fields"]["lists"]
+    assert form["fields"]["list_names"]["addresses"] == "dm_sanction_address"  # the page's list name -> table
+    assert form["fields"]["list_names"]["guarantors"] == "dm_sanction_guarantor"
 
     status, out = maker.post("/los/changes", sanction_id=sid, changes={"sanction": {"full_name": "Acme Traders Pvt"}})
     assert status == 201

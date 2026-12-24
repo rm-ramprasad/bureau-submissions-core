@@ -11,6 +11,8 @@ const BOOKKEEPING = new Set(["is_active", "first_load_id", "last_load_id", "upda
                              "holder_seq", "party_kind", "load_id", "sanction_id", "sanction_ref_key"]);
 const HOLDER_LISTS = new Set(["identifiers", "phones", "emails", "addresses"]);
 const blank = (v) => v === null || v === undefined || v === "";
+const norm = (v) => (blank(v) || (typeof v === "string" && !v.trim()) ? null : v);
+const clone = (x) => JSON.parse(JSON.stringify(x));
 
 // The filled fields of a row, as [label, value] pairs (empty fields are left out).
 const facts = (row) => Object.entries(row || {})
@@ -50,10 +52,87 @@ document.addEventListener("alpine:init", () => {
     tab: 0,
     facts,
 
+    los: null,        // LOS (L1-4): may this sanction be changed, by whom, which fields (null = module off)
+    editing: false,
+    draft: null,      // the maker's edits: { sanction: {...}, lists: { name: [rows] } }
+    sending: false,
+
     async init() {
       try {
         this.d = await Api.get(`/customers/${F.param("id")}`, { tenant_id: this.$store.app.tenant || "" });
       } catch (e) { App.error(e); }
+      await this.loadLos();
+    },
+    async loadLos() {
+      try { this.los = await Api.get(`/los/sanctions/${F.param("id")}/edit`); } catch { this.los = null; }
+    },
+
+    // ---------------------------------------------------------------- LOS change form (credit makers)
+    canPropose() { return !!this.los?.editable && this.los.roles.includes("CREDIT_MAKER"); },
+    isEditable(name) { return !!this.los?.fields.sanction.includes(name); },
+    fullList(name) {
+      if (name === "holders") return this.d.holders;
+      if (HOLDER_LISTS.has(name)) return this.d.holder_lists[name] || [];
+      return this.d.lists[name] || [];
+    },
+    startEdit() {
+      const lists = {};
+      for (const t of this.tabs()) for (const tb of t.tables) lists[tb.list] = clone(this.fullList(tb.list));
+      this.draft = { sanction: clone(this.d.sanction), lists };
+      this.editing = true;
+    },
+    stopEdit() { this.editing = false; this.draft = null; },
+    editRows(tb) {
+      const rows = this.draft.lists[tb.list] || [];
+      return HOLDER_LISTS.has(tb.list) ? rows.filter((r) => r.holder_seq === 0) : rows;
+    },
+    addRow(tb) {
+      const rows = this.draft.lists[tb.list];
+      const seq = Math.max(0, ...rows.map((r) => (HOLDER_LISTS.has(tb.list) && r.holder_seq !== 0 ? 0 : r.seq || 0))) + 1;
+      rows.push(HOLDER_LISTS.has(tb.list) ? { holder_seq: 0, seq } : { seq });
+    },
+    removeRow(tb, row) {
+      const rows = this.draft.lists[tb.list];
+      rows.splice(rows.indexOf(row), 1);
+    },
+    options(f, current) {
+      const known = Object.entries(this.d.codes?.[f.code_list] || {});
+      if (!blank(current) && !known.some(([k]) => k === String(current))) known.push([String(current), String(current)]);
+      return known;
+    },
+    // only what the maker changed: borrower fields one by one, a list as a whole
+    changes() {
+      const out = { sanction: {}, lists: {} };
+      for (const name of this.los.fields.sanction) {
+        const was = norm(this.d.sanction[name]), now = norm(this.draft.sanction[name]);
+        if (String(was ?? "") !== String(now ?? "")) out.sanction[name] = now;
+      }
+      for (const [name, rows] of Object.entries(this.draft.lists)) {
+        const table = this.los.fields.list_names[name];
+        const allowed = this.los.fields.lists[table];
+        if (!allowed) continue;
+        const pick = (r) => Object.fromEntries(allowed.map((k) => [k, norm(r[k] ?? null)]));
+        const now = rows.map(pick), was = this.fullList(name).map(pick);
+        if (JSON.stringify(now) !== JSON.stringify(was)) out.lists[table] = now;
+      }
+      return out;
+    },
+    changedCount() {
+      if (!this.draft) return 0;
+      const c = this.changes();
+      return Object.keys(c.sanction).length + Object.keys(c.lists).length;
+    },
+    async propose(kind) {
+      const body = { sanction_id: Number(F.param("id")), kind };
+      if (kind === "CHANGE") body.changes = this.changes();
+      else if (!confirm("Send a cancellation of this sanction for approval? Once approved, it is no longer reported.")) return;
+      this.sending = true;
+      try {
+        const out = await Api.post("/los/changes", body);
+        App.flash(out.message);
+        this.stopEdit();
+        await this.loadLos();
+      } catch (e) { App.error(e); } finally { this.sending = false; }
     },
     async showHistory() {
       this.tab = "history";
