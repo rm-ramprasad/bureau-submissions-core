@@ -4,6 +4,7 @@ document.addEventListener("alpine:init", () => {
   Alpine.data("adminPage", () => ({
     data: null,
     versions: [],
+    credit: null,  // LOS credit roles (when the LOS module is on)
     cycles: [],
     cyclesReason: "",
     importDoc: null,
@@ -17,6 +18,8 @@ document.addEventListener("alpine:init", () => {
         this.data = await Api.get("/admin/settings");
         this.cycles = this.data.cycles.filter((c) => c.enabled).map((c) => c.value);
         this.versions = (await Api.get("/config/versions")).versions;
+        const los = (this.data.modules || []).find((m) => m.module === "LOS" && m.enabled);
+        this.credit = los ? await Api.get("/los/roles") : null;
       } catch (e) { App.error(e); }
     },
 
@@ -39,6 +42,13 @@ document.addEventListener("alpine:init", () => {
       const reason = prompt(`Reason for switching ${m.label} ${enabled ? "on" : "off"} (kept in the audit trail):`);
       if (!reason) { event.target.checked = !enabled; return; }
       await this.send(`/admin/modules/${m.module}`, { enabled, reason });
+    },
+
+    async switchRole(u, role, event) {
+      const held = event.target.checked;
+      const reason = prompt(`Reason for ${held ? "giving" : "taking"} ${role.label} ${held ? "to" : "from"} ${u.display_name} (kept in the audit trail):`);
+      if (!reason) { event.target.checked = !held; return; }
+      await this.send(`/los/roles/${encodeURIComponent(u.username)}/${role.role}`, { held, reason });
     },
 
     async saveCycles() {

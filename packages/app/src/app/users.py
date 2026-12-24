@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
 
-from sqlalchemy import Boolean, Column, DateTime, Engine, Index, String, Table, select, update
+from sqlalchemy import Boolean, Column, DateTime, Engine, ForeignKey, Index, String, Table, delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from canonical.db import metadata, utcnow
@@ -38,6 +38,20 @@ Index(
     unique=True,  # filtered: SQL Server allows only one NULL otherwise
     mssql_where=app_user.c.email.isnot(None),
     sqlite_where=app_user.c.email.isnot(None),
+)
+
+
+# LOS credit roles (migration 037, ADR 0005): given on the Admin page when the LOS module is on. One user may hold both.
+CREDIT_MAKER, CREDIT_CHECKER = "CREDIT_MAKER", "CREDIT_CHECKER"
+CREDIT_ROLES = {CREDIT_MAKER: "Credit maker", CREDIT_CHECKER: "Credit checker"}
+
+los_user_role = Table(
+    "los_user_role",
+    metadata,
+    Column("username", String(50), ForeignKey("automn.app_user.username"), primary_key=True),
+    Column("role", String(30), primary_key=True),
+    Column("granted_by", String(100), nullable=False),
+    Column("granted_at", DateTime, nullable=False),
 )
 
 
@@ -141,3 +155,35 @@ class UserRepository:
     def record_login(self, username: str) -> None:
         with self.engine.begin() as conn:
             conn.execute(update(app_user).where(app_user.c.username == username).values(last_login_at=self.clock()))
+
+    # ------------------------------------------------------------ LOS credit roles
+    def roles(self, username: str) -> set[str]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(select(los_user_role.c.role).where(los_user_role.c.username == username.lower()))
+            return set(rows.scalars())
+
+    def all_roles(self) -> dict[str, set[str]]:
+        """username -> roles, for every user holding one."""
+        out: dict[str, set[str]] = {}
+        with self.engine.connect() as conn:
+            for name, role in conn.execute(select(los_user_role.c.username, los_user_role.c.role)):
+                out.setdefault(name, set()).add(role)
+        return out
+
+    def set_role(self, username: str, role: str, held: bool, by: str) -> bool:
+        """Give or take a credit role. Returns False when nothing changed."""
+        if role not in CREDIT_ROLES:
+            raise UserError(f"Unknown role {role}")
+        user = self.find(username)
+        if user is None:
+            raise UserError(f"No user {username}")
+        if (role in self.roles(user.username)) == held:
+            return False
+        with self.engine.begin() as conn:
+            if held:
+                conn.execute(los_user_role.insert().values(
+                    username=user.username, role=role, granted_by=by[:100], granted_at=self.clock()))  # fmt: skip
+            else:
+                conn.execute(delete(los_user_role).where(
+                    los_user_role.c.username == user.username, los_user_role.c.role == role))  # fmt: skip
+        return True
