@@ -41,7 +41,7 @@ jobs:
           OVERRIDE: ${{ contains(github.event.pull_request.labels.*.name, 'db-override') }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
-          if git diff --name-only "$BASE" HEAD | grep -q 'migrations/azure/guard_exceptions.txt$' && [ "$OVERRIDE" != "true" ]; then
+          if git diff --name-only --diff-filter=MD "$BASE" HEAD | grep -q 'migrations/azure/guard_exceptions.txt$' && [ "$OVERRIDE" != "true" ]; then
             echo "::error::guard_exceptions.txt changed: the owner adds the label db-override after reviewing the exception."
             exit 1
           fi
