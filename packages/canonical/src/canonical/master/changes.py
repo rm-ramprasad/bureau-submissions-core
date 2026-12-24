@@ -304,3 +304,41 @@ def approve(engine: Engine, change_request_id: int, checker: str, *, comment: st
 
 def _text(value: Any) -> str | None:
     return None if value is None else str(_json(value))[:LOG_VALUE_LENGTH]
+
+
+# ---------------------------------------------------------------------------------------------------- reading
+def _request_json(row: dict[str, Any], *, with_changes: bool) -> dict[str, Any]:
+    out = {k: _json(v) for k, v in row.items() if k != "changes"}
+    if with_changes:
+        out["changes"] = json.loads(row["changes"])
+    return out
+
+
+def get_request(engine: Engine, tenant_id: str, change_request_id: int) -> dict[str, Any] | None:
+    """One request with its changes (old and new values), or None."""
+    r = los_change_request.c
+    with engine.connect() as conn:
+        row = conn.execute(select(los_change_request).where(
+            r.change_request_id == change_request_id, r.tenant_id == tenant_id)).mappings().one_or_none()  # fmt: skip
+    return None if row is None else _request_json(dict(row), with_changes=True)
+
+
+def list_requests(engine: Engine, tenant_id: str, *, state: str | None = None, maker: str | None = None,
+                  sanction_id: int | None = None, limit: int = 200) -> list[dict[str, Any]]:  # fmt: skip
+    """Requests, newest first, without their changes (filters: state, maker, sanction)."""
+    r = los_change_request.c
+    q = select(los_change_request).where(r.tenant_id == tenant_id)
+    if state:
+        q = q.where(r.state == state)
+    if maker:
+        q = q.where(r.maker == maker)
+    if sanction_id is not None:
+        q = q.where(r.sanction_id == sanction_id)
+    q = q.order_by(r.change_request_id.desc()).limit(limit)
+    with engine.connect() as conn:
+        return [_request_json(dict(row), with_changes=False) for row in conn.execute(q).mappings()]
+
+
+def editable_fields() -> dict[str, Any]:
+    """What a change may name: the borrower's fields and, per list, its fields (key columns first)."""
+    return {"sanction": list(PERSON_FIELDS), "lists": {name: list(fields) for name, fields in LISTS.items()}}

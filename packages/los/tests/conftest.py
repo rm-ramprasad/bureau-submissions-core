@@ -17,13 +17,22 @@ class Api:
     def __init__(self, client, tenant):
         self.client, self.tenant = client, tenant
 
+    user = None  # signed-in user (X-Forwarded-User, sign-in mode "none"); None = the internal user
+
+    def _headers(self):
+        return {"X-Forwarded-User": self.user} if self.user else {}
+
     def get(self, path, **query):
-        resp = self.client.get(f"/api{path}", query_string={"tenant": self.tenant, **query})
+        resp = self.client.get(f"/api{path}", query_string={"tenant": self.tenant, **query}, headers=self._headers())
         return resp.status_code, resp.get_json(silent=True)
 
     def post(self, path, **body):
-        resp = self.client.post(f"/api{path}", json={"tenant": self.tenant, **body})
+        resp = self.client.post(f"/api{path}", json={"tenant": self.tenant, **body}, headers=self._headers())
         return resp.status_code, resp.get_json(silent=True)
+
+    def as_user(self, user):
+        self.user = user
+        return self
 
 
 @pytest.fixture
