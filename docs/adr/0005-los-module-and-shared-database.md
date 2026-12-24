@@ -99,7 +99,7 @@ Not affected, and kept: the LMS position views (`vw_pos_*`, `views/position.sql`
 
 | Step | Impact |
 |---|---|
-| 19. Every rarfincare type is on `data_source: master` | Owner check on the Admin page (consumer, commercial, NeSL commercial). Parity was done for consumer and commercial (2026-11-10) |
+| 19. Every rarfincare type is on `data_source: master` | **Done:** the Admin page shows Consumer, Commercial and NeSL Commercial on "Customer tables" (owner, 2026-12-23) |
 | 20. Remove mode (a) | Requests never take a workbook. Removed: `ViewsPipeline` (`app/pipeline/views.py`), `sources/views.py`, the in-request upload (`/api/inputs`), the "source views" choice on the Admin page; client config default becomes `master`. `master_parity` goes too (its job is done). Golden files stay byte identical: they are already proven on the customer-table path (`test_master_golden.py`) |
 | 21. After the last history load (LOS L4), path (b) has no reader for that type | The source views stay in the database, unused and no longer maintained. A later migration may drop them with `db-override` once no type of any client uses them |
 
