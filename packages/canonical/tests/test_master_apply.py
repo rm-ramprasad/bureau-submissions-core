@@ -309,3 +309,36 @@ def test_rs_ss_and_gs_in_another_order_are_unchanged(eng) -> None:
     assert r.sanctions_updated == 1  # a value changed: the list is replaced
     assert sorted(x.security_value for x in _all(eng, dm_sanction_security)) == [Decimal("27500000.00"),
                                                                                 Decimal("60000000.00")]  # fmt: skip
+
+
+# ---------------------------------------------------------------- ADR 0005 (migration 035): status and row_version
+def _versions(eng) -> dict[str, tuple[str, int]]:
+    return {s.sanction_ref_key: (s.status, s.row_version) for s in _all(eng, dm_sanction)}
+
+
+def test_a_saved_sanction_is_approved_and_each_change_is_a_new_version(eng) -> None:
+    apply_upload(eng, T, 1, [_acme(), _acme("SR/2")], [], now=NOW)
+    assert _versions(eng) == {"SR1": ("APPROVED", 1), "SR2": ("APPROVED", 1)}
+    apply_upload(eng, T, 2, [_acme(), _acme("SR/2")], [], now=NOW)  # the same again: no new version
+    assert _versions(eng) == {"SR1": ("APPROVED", 1), "SR2": ("APPROVED", 1)}
+    a = _acme()
+    with_email = replace(a, borrower=replace(a.borrower, emails=[{"email": "info@acme.in"}]))  # a list only
+    apply_upload(eng, T, 3, [with_email, _acme("SR/2", full_name="Acme Two")], [], now=NOW)  # a field
+    assert _versions(eng) == {"SR1": ("APPROVED", 2), "SR2": ("APPROVED", 2)}
+    preview_upload(eng, T, 4, [_acme(), _acme("SR/2")], [], now=NOW)  # a preview writes nothing
+    assert _versions(eng) == {"SR1": ("APPROVED", 2), "SR2": ("APPROVED", 2)}
+
+
+def test_one_open_change_request_per_sanction(eng) -> None:
+    from sqlalchemy import insert
+    from sqlalchemy.exc import IntegrityError
+
+    from canonical.master.tables import REQUEST_PENDING, REQUEST_REJECTED, los_change_request
+
+    los_change_request.create(eng)
+    row = dict(tenant_id=T, sanction_ref_key="SR1", kind="CHANGE", changes="{}", maker="m@x", made_at=NOW)
+    with eng.begin() as conn:
+        conn.execute(insert(los_change_request), [{**row, "state": REQUEST_REJECTED}] * 2)  # closed ones: any number
+        conn.execute(insert(los_change_request).values(**row, state=REQUEST_PENDING))
+    with pytest.raises(IntegrityError), eng.begin() as conn:
+        conn.execute(insert(los_change_request).values(**row, state=REQUEST_PENDING))

@@ -549,6 +549,35 @@ def test_lms_accounts_join_the_uploaded_sanctions_and_the_rest_are_listed(engine
     assert result.row_counts["account"] == len(batch["entities"]["account"])  # NEW-1 is not reported
 
 
+@pytest.mark.parametrize("name", NAMES)
+def test_only_approved_sanctions_are_reported(engine, name):
+    """ADR 0005 (migration 035): Submissions reads APPROVED sanctions only. A cancelled sanction's accounts are left
+    out (commercial: listed as accounts whose sanction is not in the customer tables)."""
+    from sqlalchemy import update
+
+    from canonical.master.tables import SANCTION_CANCELLED
+    from sources.master import unlinked_accounts
+
+    batch, _ = golden_json(name)
+    load_master(engine, batch)
+    kind = batch["submission_type"]
+
+    def accounts() -> int:
+        result = run_extract(tenant=TenantRepository(engine).get("nbfc_001"), compiled=compile_master(engine, kind),
+                             submission_type=kind, as_of_date=AS_OF, app_engine=engine, source_engine=engine,
+                             snapshots=SnapshotRepository(engine), owner="t")  # fmt: skip
+        return result.row_counts["account"]
+
+    everything = accounts()
+    assert everything == len(batch["entities"]["account"])
+    with engine.begin() as conn:
+        key = conn.execute(select(dm_sanction.c.sanction_ref_key).order_by(dm_sanction.c.sanction_id)).first()[0]
+        conn.execute(update(dm_sanction).where(dm_sanction.c.sanction_ref_key == key).values(status=SANCTION_CANCELLED))
+    assert accounts() < everything
+    if kind == "COMMERCIAL":
+        assert {r for _, r in unlinked_accounts(engine, "nbfc_001", kind, AS_OF)} == {key}
+
+
 def test_a_segment_tied_to_another_borrower_fails_the_request_and_names_the_record(engine, worker):  # noqa: F811
     """Owner 2026-12-10 ("1b"): the written file is checked against the upload. A guarantor that is not one of the
     account's sanction's (here: the upload changed after the snapshot) fails the request; no bureau file is kept, the
