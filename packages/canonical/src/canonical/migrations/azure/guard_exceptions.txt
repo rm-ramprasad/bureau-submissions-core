@@ -1,0 +1,2 @@
+# Shared-database rules (ADR 0005, canonical.migration_guard): reviewed exceptions, one per line, as the check prints
+# them: "<migration>: <table>: <rule>  # reason, owner, date". A PR that changes this file needs the label db-override.

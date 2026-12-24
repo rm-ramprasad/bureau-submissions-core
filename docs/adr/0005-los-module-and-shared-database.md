@@ -41,9 +41,11 @@ Only rarfincare needs the LOS. Every other client stays Submissions only. In ADR
 | New constraint on an existing table (NOT NULL, unique, foreign key) | Only with the owner's review: it can make old data fail |
 | Edit a migration that is already in a PR | No (standing rule) |
 
-**Enforced in CI:** a guard test scans new migrations and fails on `DROP TABLE`, `DROP COLUMN`, `sp_rename`,
-`ALTER COLUMN` that narrows or adds `NOT NULL`, against any table or column created by an earlier release. The PR label `db-override`
-(owner only) lets a reviewed exception through. Every PR with a migration carries `db-change`.
+**Enforced in CI** (`canonical.migration_guard`, every migration after 034): on a table created by an earlier
+migration it fails on `DROP TABLE`, `DROP COLUMN`, a rename (`sp_rename`), any `ALTER COLUMN` (widening is allowed,
+as a listed exception) and a new `NOT NULL` column without a `DEFAULT`; `DROP VIEW` always fails. A reviewed exception
+is a line in `migrations/azure/guard_exceptions.txt`; CI refuses a change to that file unless the PR carries the
+label `db-override`, which only the owner adds. Every PR with a migration carries `db-change`.
 
 ### Who writes a sanction
 
