@@ -55,6 +55,8 @@ _SYSTEM = {
     "seq",
     "holder_seq",
     "sanction_ref_key",
+    "status",  # ADR 0005 (migration 035): kept by the LOS, never by an upload
+    "row_version",
 }
 
 
@@ -253,6 +255,7 @@ class _Applier:
         self.log: list[dict[str, Any]] = []
         self._placeholder = 0
         self._unchanged: set[str] = set()
+        self._added: set[str] = set()
 
     def _write(self, statement: Any, rows: Any = None) -> None:
         """Run one write, unless this is a preview."""
@@ -295,6 +298,7 @@ class _Applier:
         ids: dict[str, int] = {}
         added = updated = 0
         self._unchanged = set()  # saved rows whose fields are the same
+        self._added = set()  # rows this upload creates
         for k, new in rows.items():
             old = existing.get(k)
             if old is None:
@@ -309,6 +313,7 @@ class _Applier:
                 ).inserted_primary_key  # fmt: skip
                 assert inserted is not None
                 ids[k], added = inserted[0], added + 1
+                self._added.add(k)
                 continue
             ids[k] = old[id_col]
             if self._compare(table.name, k, old, new):
@@ -387,6 +392,9 @@ class _Applier:
             if key in self._unchanged and any(changed):
                 res.sanctions_updated += 1
                 res.sanctions_unchanged -= 1
+            if key not in self._added and (key not in self._unchanged or any(changed)):  # ADR 0005: a new version
+                self._write(update(dm_sanction).where(dm_sanction.c.sanction_id == sid)
+                            .values(row_version=dm_sanction.c.row_version + 1))  # fmt: skip
 
         accs: dict[str, tuple[str, str, tuple[Any, ...]]] = _first_wins(
             [(_key(a.account_number, "An account"), _key(ref_key(a.sanction_reference_number), f"Account "

@@ -50,6 +50,7 @@ from sqlalchemy.sql import operators
 from canonical.db import SCHEMA
 from canonical.master.tables import (
     HOLDER_LISTS,
+    SANCTION_APPROVED,
     dm_sanction,
     dm_sanction_account,
     dm_sanction_cheque,
@@ -152,7 +153,8 @@ def _lms_accounts(selection: Selection, submission_type: str) -> FromClause:
                *(p.c[c].label(f"pos_{c}") for c in POSITION_COLUMNS), p.c.account_number.label("account_key"), *extra)
         .select_from(joined)
         .where(p.c.as_of_date == _AS_OF, p.c.lms_type.in_((submission_type, "")), s.c.tenant_id == _TENANT,
-               s.c.is_active == true(), s.c.party_kind == selection.borrower_kind, *where)
+               s.c.is_active == true(), s.c.status == SANCTION_APPROVED, s.c.party_kind == selection.borrower_kind,
+               *where)
         .subquery("a")
     )  # fmt: skip
 
@@ -166,7 +168,10 @@ def unlinked_accounts(engine: Engine, tenant_id: str, submission_type: str, as_o
         return []
     s, p = dm_sanction, position
     linked = select(s.c.sanction_ref_key).where(
-        s.c.tenant_id == tenant_id, s.c.is_active == true(), s.c.party_kind == selection.borrower_kind
+        s.c.tenant_id == tenant_id,
+        s.c.is_active == true(),
+        s.c.status == SANCTION_APPROVED,
+        s.c.party_kind == selection.borrower_kind,
     )
     stmt = (
         select(p.c.account_number, p.c.sanction_number)
@@ -199,7 +204,7 @@ class _Builder:
                 ))
             )
             .where(a.c.tenant_id == _TENANT, a.c.is_active == true(), s.c.is_active == true(),
-                   s.c.party_kind == selection.borrower_kind)
+                   s.c.status == SANCTION_APPROVED, s.c.party_kind == selection.borrower_kind)
             .subquery("a")
         )  # fmt: skip
 

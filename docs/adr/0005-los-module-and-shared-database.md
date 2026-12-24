@@ -65,13 +65,18 @@ label `db-override`, which only the owner adds. Every PR with a migration carrie
 
 ### What Submissions reads
 
-10. **Submissions reads Approved sanctions only** **(owner)**. New column `dm_sanction.status` (Draft, Submitted,
-    Approved, Closed, Cancelled); every existing row and every history-loaded row is Approved, so Submissions-only
-    clients see no change. Draft and Submitted sanctions exist only as change requests until approval.
+10. **Submissions reads Approved sanctions only** **(owner)**. New column `dm_sanction.status` (migration 035):
+    APPROVED or CANCELLED (called off before any account). Every existing row and every history-loaded row is
+    APPROVED, so Submissions-only clients see no change. Draft and submitted sanctions exist only as change requests
+    (`los_change_request`) until approval. There is no Closed status: closures come from the LMS position, so a
+    closed loan is still reported.
 11. **Snapshot reads:** the database gets `READ_COMMITTED_SNAPSHOT ON` **(owner)**, so an extract reads a consistent
-    picture while the credit team edits. One-time setting, run by the owner in SSMS.
-12. **Edit conflicts:** each editable `dm_` table gets a `rowversion` column; an approval whose data changed
-    underneath is refused with "reload".
+    picture while the credit team edits. Azure SQL Database has it on by default; the owner confirms once in SSMS
+    (`SELECT is_read_committed_snapshot_on FROM sys.databases WHERE name = DB_NAME()` gives 1).
+12. **Edit conflicts:** `dm_sanction.row_version` (migration 035), one number per sanction: every write to the
+    sanction or any of its lists adds 1 (uploads included). A change request keeps the version its maker saw; an
+    approval whose sanction has moved on is refused with "reload". One number covers the sanction and its lists,
+    which is simpler than a `rowversion` column on every table.
 13. **History:** the existing `dm_change_log` records every applied change with maker, checker and time; the LOS
     shows it per field. (System-versioned temporal tables were considered; not needed while every change goes
     through change requests.)

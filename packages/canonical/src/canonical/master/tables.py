@@ -35,6 +35,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     Table,
+    Text,
     Unicode,
     UniqueConstraint,
     true,
@@ -46,6 +47,13 @@ _PK = BigInteger().with_variant(Integer(), "sqlite")
 _AMOUNT = Numeric(20, 2)
 _RATE = Numeric(9, 4)
 KEY_LENGTH = 100  # sanction reference numbers and account numbers
+
+# dm_sanction.status (ADR 0005, migration 035): the customer tables hold approved data only, so a sanction is APPROVED
+# (every uploaded sanction, and an LOS sanction once its checker approves) or CANCELLED (sanctioned, then called off
+# before any account; the LMS reports closures). Drafts live only as change requests. Submissions reads APPROVED.
+SANCTION_APPROVED = "APPROVED"
+SANCTION_CANCELLED = "CANCELLED"
+SANCTION_STATUSES = (SANCTION_APPROVED, SANCTION_CANCELLED)
 
 
 def _code() -> Unicode:
@@ -134,6 +142,10 @@ dm_sanction = Table(
     Column("nesl_debt_subtype", _code()),
     Column("last_acknowledgement_date", Date),
     *_versioned(),
+    # ADR 0005 (migration 035): only approved data here; every write to the sanction or its lists adds 1 to
+    # row_version, so a change request made on an older version is refused at approval ("reload")
+    Column("status", Unicode(20), nullable=False, server_default=SANCTION_APPROVED),
+    Column("row_version", Integer, nullable=False, server_default="1"),
     UniqueConstraint("tenant_id", "sanction_ref_key", name="uq_dm_sanction_ref_key"),
 )
 
@@ -307,3 +319,39 @@ MASTER_TABLES = (
     dm_sanction_account,
     dm_change_log,
 )
+
+
+# ---------------------------------------------------------------------------------------------- LOS change requests
+# ADR 0005 (migration 035): a maker's new sanction or change waits here until a checker (never the maker) approves it;
+# only then is it written to the customer tables, in one transaction. One open (PENDING) request per sanction.
+CHANGE_NEW, CHANGE_EDIT, CHANGE_CANCEL = "NEW", "CHANGE", "CANCEL"
+CHANGE_KINDS = (CHANGE_NEW, CHANGE_EDIT, CHANGE_CANCEL)
+REQUEST_PENDING, REQUEST_APPROVED, REQUEST_REJECTED, REQUEST_WITHDRAWN = "PENDING", "APPROVED", "REJECTED", "WITHDRAWN"
+REQUEST_STATES = (REQUEST_PENDING, REQUEST_APPROVED, REQUEST_REJECTED, REQUEST_WITHDRAWN)
+
+los_change_request = Table(
+    "los_change_request",
+    metadata,
+    Column("change_request_id", _PK, primary_key=True, autoincrement=True),
+    Column("tenant_id", Unicode(30), nullable=False),
+    Column("sanction_ref_key", Unicode(KEY_LENGTH), nullable=False),
+    Column("sanction_id", _PK, ForeignKey("automn.dm_sanction.sanction_id")),  # empty for a new sanction
+    Column("kind", Unicode(20), nullable=False),  # NEW / CHANGE / CANCEL
+    Column("state", Unicode(20), nullable=False),  # PENDING / APPROVED / REJECTED / WITHDRAWN
+    Column("base_row_version", Integer),  # dm_sanction.row_version the maker saw (empty for a new sanction)
+    Column("changes", Text, nullable=False),  # JSON: per table and field, the old and the new value
+    Column("maker", Unicode(100), nullable=False),
+    Column("made_at", DateTime, nullable=False),
+    Column("checker", Unicode(100)),
+    Column("checked_at", DateTime),
+    Column("checker_comment", Unicode(1000)),
+)
+Index(
+    "uq_los_change_request_pending",
+    los_change_request.c.tenant_id,
+    los_change_request.c.sanction_ref_key,
+    unique=True,  # filtered: one open request per sanction
+    mssql_where=los_change_request.c.state == REQUEST_PENDING,
+    sqlite_where=los_change_request.c.state == REQUEST_PENDING,
+)
+Index("ix_los_change_request_state", los_change_request.c.tenant_id, los_change_request.c.state)
