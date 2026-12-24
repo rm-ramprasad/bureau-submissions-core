@@ -1,7 +1,7 @@
 -- RESET RUN DATA (owner 2026-11-10: clear all past runs; one-off, run by hand; never run by deploy or migrate).
 -- Deletes every past upload, request and result in automn, for all NBFCs:
 --   staging (stg_*), upload issues; upload headers (input_load);
---   customer tables (dm_sanction and its lists and accounts, dm_change_log; migration 019);
+--   customer tables (dm_sanction and its lists and accounts, dm_change_log; migration 019) and LOS change requests;
 --   requests, snapshots (c_*), validation results, adjustments, reconciliation, output files (out_*).
 -- KEEPS settings and history of who did what: tenant, app_user, audit_event, client_setting, config_version,
 --   bureau_profile, ref_*, validation_rule / _parameter / _policy, schema_migration. The views are not touched.
@@ -31,7 +31,9 @@ INSERT INTO @tables (name) VALUES
     -- customer tables (migration 019, keyed by sanction reference number): lists and accounts first, then sanctions
     ('dm_sanction_identifier'), ('dm_sanction_phone'), ('dm_sanction_email'), ('dm_sanction_address'),
     ('dm_sanction_holder'), ('dm_sanction_guarantor'), ('dm_sanction_relationship'), ('dm_sanction_security'),
-    ('dm_sanction_cheque'), ('dm_sanction_nesl_security'), ('dm_sanction_account'), ('dm_sanction'), ('dm_change_log'),
+    ('dm_sanction_cheque'), ('dm_sanction_nesl_security'), ('dm_sanction_account'),
+    ('los_change_request'),  -- LOS requests point at sanctions (migration 035)
+    ('dm_sanction'), ('dm_change_log'),
     -- staging, then the upload headers
     ('stg_consumer'), ('stg_commercial_bs'), ('stg_commercial_as'), ('stg_commercial_rs'), ('stg_commercial_gs'),
     ('stg_commercial_ss'), ('stg_commercial_sanction'), ('stg_commercial_nesl_security'), ('stg_commercial_cd'),

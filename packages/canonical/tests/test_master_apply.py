@@ -335,7 +335,6 @@ def test_one_open_change_request_per_sanction(eng) -> None:
 
     from canonical.master.tables import REQUEST_PENDING, REQUEST_REJECTED, los_change_request
 
-    los_change_request.create(eng)
     row = dict(tenant_id=T, sanction_ref_key="SR1", kind="CHANGE", changes="{}", maker="m@x", made_at=NOW)
     with eng.begin() as conn:
         conn.execute(insert(los_change_request), [{**row, "state": REQUEST_REJECTED}] * 2)  # closed ones: any number

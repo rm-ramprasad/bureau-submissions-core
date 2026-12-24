@@ -285,8 +285,9 @@ dm_change_log = Table(
     Column("field", Unicode(60), nullable=False),  # column, or '*list*' when a list was replaced
     Column("old_value", Unicode(1000)),
     Column("new_value", Unicode(1000)),
-    Column("load_id", _PK, nullable=False),
+    Column("load_id", _PK, nullable=False),  # the upload; 0 = a change made in the LOS (see change_request_id)
     Column("changed_at", DateTime, nullable=False),
+    Column("change_request_id", _PK),  # the approved LOS change request (migration 036); empty for an upload
     Index("ix_dm_change_log_key", "tenant_id", "entity", "entity_key", "changed_at"),
 )
 
@@ -303,22 +304,6 @@ SANCTION_LISTS = {  # list name -> table (keyed by sanction, seq)
     "cheques": dm_sanction_cheque,
     "nesl_securities": dm_sanction_nesl_security,
 }
-
-MASTER_TABLES = (
-    dm_sanction,
-    dm_sanction_holder,
-    dm_sanction_identifier,
-    dm_sanction_phone,
-    dm_sanction_email,
-    dm_sanction_address,
-    dm_sanction_guarantor,
-    dm_sanction_relationship,
-    dm_sanction_security,
-    dm_sanction_cheque,
-    dm_sanction_nesl_security,
-    dm_sanction_account,
-    dm_change_log,
-)
 
 
 # ---------------------------------------------------------------------------------------------- LOS change requests
@@ -355,3 +340,20 @@ Index(
     sqlite_where=los_change_request.c.state == REQUEST_PENDING,
 )
 Index("ix_los_change_request_state", los_change_request.c.tenant_id, los_change_request.c.state)
+
+MASTER_TABLES = (
+    dm_sanction,
+    dm_sanction_holder,
+    dm_sanction_identifier,
+    dm_sanction_phone,
+    dm_sanction_email,
+    dm_sanction_address,
+    dm_sanction_guarantor,
+    dm_sanction_relationship,
+    dm_sanction_security,
+    dm_sanction_cheque,
+    dm_sanction_nesl_security,
+    dm_sanction_account,
+    dm_change_log,
+    los_change_request,  # an upload checks it for open LOS requests (ADR 0005)
+)

@@ -32,11 +32,13 @@ from sqlalchemy import Connection, Engine, Table, delete, insert, select, update
 from canonical.db import utcnow
 from canonical.master.tables import (
     HOLDER_LISTS,
+    REQUEST_PENDING,
     SANCTION_LISTS,
     dm_change_log,
     dm_sanction,
     dm_sanction_account,
     dm_sanction_holder,
+    los_change_request,
 )
 
 CHUNK = 500  # keys per IN (...): SQL Server allows about 2100 parameters
@@ -369,11 +371,31 @@ class _Applier:
                                    f"{saved} in the workbook and upload it again."})  # fmt: skip
         return held
 
+    def _pending_in_los(self, ss: dict[str, _Sanction]) -> set[str]:
+        """PENDING_CHANGE (owner 2026-12-24): a sanction with a change waiting for approval in the LOS is not saved,
+        so an upload never writes under a checker's feet; the rest of the upload is saved."""
+        r = los_change_request.c
+        held: set[str] = set()
+        for part in _chunks(sorted(ss)):
+            q = select(r.sanction_ref_key, r.maker, r.made_at).where(
+                r.tenant_id == self.tenant_id, r.state == REQUEST_PENDING, r.sanction_ref_key.in_(part)
+            )
+            for key, maker, made_at in self.conn.execute(q):
+                held.add(key)
+                ref = ss[key].ref
+                self.result.items.append({"code": "PENDING_CHANGE", "sanction_reference_number": ref,
+                    "message": f"Not saved: {ref} has a change waiting for approval (made by {maker} on "
+                               f"{made_at:%d-%m-%Y}). Approve or reject it in the LOS, then upload again."})  # fmt: skip
+        if held:
+            self.result.warnings.append(f"{len(held)} sanction(s) have a change waiting for approval and were not "
+                                        "saved (see the list).")  # fmt: skip
+        return held
+
     def run(self, sanctions: Sequence[SanctionIn], accounts: Sequence[AccountIn]) -> ApplyResult:
         res = self.result
         ss: dict[str, _Sanction] = _first_wins([_sanction(s) for s in sanctions], lambda s: s.key, "Sanction(s)",
                                                res.warnings, res.items)  # fmt: skip
-        held = self._spelled_otherwise(ss)
+        held = self._spelled_otherwise(ss) | self._pending_in_los(ss)
         for key in held:
             del ss[key]
         sanction_ids = self._upsert(dm_sanction, "sanction_id", "sanction_ref_key",

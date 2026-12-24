@@ -50,6 +50,7 @@ MIGRATIONS = [
     "033_nesl_bureau_profile",
     "034_wider_rule_segment",
     "035_sanction_status_and_change_requests",
+    "036_change_log_request",
 ]
 
 

@@ -32,7 +32,7 @@ def test_the_migrations_create_every_master_table_and_column() -> None:
     files = ("010_demographics_master.sql",  # dm_change_log
              "019_sanction_master.sql", "020_sanction_ref_key.sql", "028_commercial_sanction_upload.sql",
              "030_nesl_customer_fields.sql", "032_nesl_snapshot_columns.sql",
-             "035_sanction_status_and_change_requests.sql")  # fmt: skip
+             "035_sanction_status_and_change_requests.sql", "036_change_log_request.sql")  # fmt: skip
     sql = "".join((AZURE_MIGRATIONS / f).read_text() for f in files)
     for table in MASTER_TABLES:
         assert f"CREATE TABLE automn.{table.name} (" in sql
