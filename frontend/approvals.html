@@ -40,7 +40,7 @@
           <template x-for="r in list || []" :key="r.change_request_id">
             <tr :class="{ selected: d?.change_request_id === r.change_request_id }">
               <td><a href="#" @click.prevent="open(r.change_request_id)" x-text="'#' + r.change_request_id"></a></td>
-              <td class="mono" x-text="r.sanction_ref_key"></td>
+              <td class="mono" x-text="r.sanction_reference_number || r.sanction_ref_key"></td>
               <td x-text="kindLabel(r.kind)"></td>
               <td x-text="r.maker"></td>
               <td x-text="F.dt(r.made_at)"></td>
@@ -88,8 +88,9 @@
             </div>
           </template>
           <div x-show="isMine()"><button class="secondary" @click="decide('withdraw')" :disabled="busy">Withdraw</button></div>
-          <p class="muted" x-show="isMine() && !canCheck()">Waiting for a credit checker.</p>
-          <p class="muted" x-show="isMine() && canCheck()">You made this change: another credit checker approves it.</p>
+          <p class="muted" x-show="isMine() && !isChecker()">Waiting for a credit checker.</p>
+          <p class="muted" x-show="isMine() && isChecker()">You made this change, so another credit checker approves
+            it (nobody approves their own change).</p>
         </div>
       </div>
     </template>

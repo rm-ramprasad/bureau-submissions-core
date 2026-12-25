@@ -309,8 +309,10 @@ def _text(value: Any) -> str | None:
 # ---------------------------------------------------------------------------------------------------- reading
 def _request_json(row: dict[str, Any], *, with_changes: bool) -> dict[str, Any]:
     out = {k: _json(v) for k, v in row.items() if k != "changes"}
+    body = json.loads(row["changes"])
+    out["sanction_reference_number"] = body.get("sanction_reference_number")  # as written (the key is upper case)
     if with_changes:
-        out["changes"] = json.loads(row["changes"])
+        out["changes"] = body
     return out
 
 
