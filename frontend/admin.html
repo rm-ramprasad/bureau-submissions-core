@@ -92,6 +92,52 @@
         </table></div>
       </div>
 
+      <div class="panel" x-show="credit">
+        <h2>Document templates (LOS)</h2>
+        <p class="muted">Word files (.docx) with placeholders such as <span class="mono">{{ borrower_name }}</span>.
+          An upload with an unknown placeholder is refused and the placeholder is named. Uploading a name that exists
+          saves its next version and uses it from then on; older versions are kept.</p>
+        <div class="row" x-show="canEdit()">
+          <div><label for="tpl-name">Name</label><input type="text" id="tpl-name" x-model="tplName" size="24" list="tpl-names" placeholder="e.g. Sanction Letter">
+            <datalist id="tpl-names"><template x-for="n in tplNames()" :key="n"><option :value="n"></option></template></datalist></div>
+          <div><label for="tpl-file">Word file</label><input type="file" id="tpl-file" accept=".docx" @change="tplFile = $event.target.files[0]"></div>
+          <div><label for="tpl-note">Note (optional)</label><input type="text" id="tpl-note" x-model="tplNote" size="24"></div>
+          <div><button @click="uploadTemplate()" :disabled="busy || !tplName || !tplFile">Upload</button></div>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Name</th><th>Version</th><th>In use</th><th>Per guarantor</th><th>File</th><th>Uploaded</th><th>By</th><th>Note</th><th></th></tr></thead>
+          <tbody>
+            <template x-for="t in templates" :key="t.template_id">
+              <tr :class="{ muted: !t.is_active }">
+                <td x-text="t.name"></td><td x-text="t.version"></td><td x-text="t.is_active ? 'Yes' : ''"></td>
+                <td x-text="t.per_guarantor ? 'Yes' : ''"></td><td x-text="t.file_name"></td>
+                <td class="nowrap" x-text="F.dt(t.uploaded_at)"></td><td x-text="t.uploaded_by"></td><td x-text="t.note || ''"></td>
+                <td class="nowrap"><button class="secondary" @click="downloadTemplate(t)">Download</button>
+                  <button class="secondary" x-show="canEdit() && t.is_active" :disabled="busy" @click="retireTemplate(t)">Stop using</button></td>
+              </tr>
+            </template>
+            <tr x-show="!templates.length"><td colspan="9" class="muted">No templates yet.</td></tr>
+          </tbody>
+        </table></div>
+        <details>
+          <summary>Placeholders a template can use</summary>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Placeholder</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <template x-for="p in placeholders?.values || []" :key="p.name">
+                <tr><td class="mono" x-text="'{{ ' + p.name + ' }}'"></td><td x-text="p.label"></td></tr>
+              </template>
+              <template x-for="(fields, name) in placeholders?.objects || {}" :key="'o' + name">
+                <tr><td class="mono" x-text="'{{ ' + name + '.… }}'"></td><td x-text="'One chosen ' + name + ' (a document per ' + name + '): ' + fieldNames(fields)"></td></tr>
+              </template>
+              <template x-for="(fields, name) in placeholders?.lists || {}" :key="'l' + name">
+                <tr><td class="mono" x-text="'{%tr for x in ' + name + ' %}'"></td><td x-text="'One table row each; x has: ' + fieldNames(fields)"></td></tr>
+              </template>
+            </tbody>
+          </table></div>
+        </details>
+      </div>
+
       <div class="panel">
         <h2>NeSL creditor</h2>
         <p class="muted">The creditor details of the NeSL file are on the NeSL profile on the <a href="bureaus.html">Bureaus</a> page.</p>

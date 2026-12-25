@@ -420,6 +420,44 @@ Index(
 )
 Index("ix_los_change_request_state", los_change_request.c.tenant_id, los_change_request.c.state)
 
+# LOS L3 (migration 039): Word templates and the documents made from them
+los_template = Table(
+    "los_template",
+    metadata,
+    Column("template_id", Integer, primary_key=True, autoincrement=True),
+    Column("tenant_id", Unicode(30), nullable=False),
+    Column("name", Unicode(200), nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("file_name", Unicode(200), nullable=False),
+    Column("file_uri", Unicode(1000), nullable=False),
+    Column("sha256", Unicode(64), nullable=False),
+    Column("per_guarantor", Boolean, nullable=False),
+    Column("placeholders", Text),
+    Column("is_active", Boolean, nullable=False),
+    Column("note", Unicode(1000)),
+    Column("uploaded_by", Unicode(100), nullable=False),
+    Column("uploaded_at", DateTime, nullable=False),
+    UniqueConstraint("tenant_id", "name", "version", name="uq_los_template_version"),
+)
+los_document = Table(
+    "los_document",
+    metadata,
+    Column("document_id", _PK, primary_key=True, autoincrement=True),
+    Column("tenant_id", Unicode(30), nullable=False),
+    Column("sanction_id", _PK, ForeignKey("automn.dm_sanction.sanction_id"), nullable=False),
+    Column("template_id", Integer, ForeignKey("automn.los_template.template_id"), nullable=False),
+    Column("guarantor_seq", Integer),
+    Column("sanction_row_version", Integer, nullable=False),
+    Column("file_name", Unicode(300), nullable=False),
+    Column("file_uri", Unicode(1000), nullable=False),
+    Column("sha256", Unicode(64), nullable=False),
+    Column("apr", Numeric(9, 2)),
+    Column("data", Text, nullable=False),
+    Column("made_by", Unicode(100), nullable=False),
+    Column("made_at", DateTime, nullable=False),
+    Index("ix_los_document_sanction", "sanction_id"),
+)
+
 MASTER_TABLES = (
     dm_sanction,
     dm_sanction_holder,
@@ -439,4 +477,6 @@ MASTER_TABLES = (
     dm_sanction_account,
     dm_change_log,
     los_change_request,  # an upload checks it for open LOS requests (ADR 0005)
+    los_template,
+    los_document,
 )

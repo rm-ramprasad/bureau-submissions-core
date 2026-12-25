@@ -5,6 +5,11 @@ document.addEventListener("alpine:init", () => {
     data: null,
     versions: [],
     credit: null,  // LOS credit roles (when the LOS module is on)
+    templates: [],  // LOS document templates, every version
+    placeholders: null,
+    tplName: "",
+    tplNote: "",
+    tplFile: null,
     cycles: [],
     cyclesReason: "",
     importDoc: null,
@@ -20,6 +25,8 @@ document.addEventListener("alpine:init", () => {
         this.versions = (await Api.get("/config/versions")).versions;
         const los = (this.data.modules || []).find((m) => m.module === "LOS" && m.enabled);
         this.credit = los ? await Api.get("/los/roles") : null;
+        this.templates = los ? await Api.get("/los/templates") : [];
+        if (los && !this.placeholders) this.placeholders = await Api.get("/los/placeholders");
       } catch (e) { App.error(e); }
     },
 
@@ -49,6 +56,31 @@ document.addEventListener("alpine:init", () => {
       const reason = prompt(`Reason for ${held ? "giving" : "taking"} ${role.label} ${held ? "to" : "from"} ${u.display_name} (kept in the audit trail):`);
       if (!reason) { event.target.checked = !held; return; }
       await this.send(`/los/roles/${encodeURIComponent(u.username)}/${role.role}`, { held, reason });
+    },
+
+    tplNames() { return [...new Set(this.templates.map((t) => t.name))]; },
+    fieldNames(fields) { return (Array.isArray(fields) ? fields : Object.keys(fields || {})).map((f) => f.name || f).join(", "); },
+
+    async uploadTemplate() {
+      this.busy = true;
+      try {
+        const tenant = App.store().tenant;
+        const data = await Api.upload(`/los/templates?tenant=${encodeURIComponent(tenant)}`, this.tplFile,
+                                      { tenant_id: tenant, name: this.tplName, note: this.tplNote });
+        App.flash(data.message);
+        this.tplName = ""; this.tplNote = ""; this.tplFile = null;
+        document.getElementById("tpl-file").value = "";
+      } catch (err) { App.error(err); } finally { this.busy = false; await this.load(); }
+    },
+
+    async downloadTemplate(t) {
+      try { await Api.download(`/los/templates/${t.template_id}/file`); } catch (e) { App.error(e); }
+    },
+
+    async retireTemplate(t) {
+      const reason = prompt(`Reason for no longer offering ${t.name} (its versions and documents are kept):`);
+      if (!reason) return;
+      await this.send("/los/templates/retire", { tenant_id: App.store().tenant, name: t.name, reason });
     },
 
     async saveCycles() {

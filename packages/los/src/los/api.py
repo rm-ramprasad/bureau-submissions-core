@@ -294,6 +294,104 @@ def placeholders() -> Any:
     return jsonify(catalogue())
 
 
+@bp.get("/templates")
+@module_on
+def list_templates() -> Any:
+    """Document templates: every version, the one in use marked (L3-3)."""
+    from los import templates
+
+    tenant_id = _tenant_required("templates")
+    with svc().engine.connect() as conn:
+        return jsonify(templates.listing(conn, tenant_id))
+
+
+@bp.post("/templates")
+@module_on
+@admin_only
+def upload_template() -> Any:
+    """Upload a template (or its next version). Refused, naming the problem, if a placeholder is unknown."""
+    from flask import request
+
+    from canonical.db import utcnow
+    from los import templates
+
+    request.max_content_length = templates.MAX_TEMPLATE
+    tenant_id = (request.form.get("tenant_id") or "").strip()
+    if not tenant_id:
+        fail("Choose the client first.")
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        fail("Choose a Word file (.docx) to upload.")
+    if not upload.filename.lower().endswith(".docx"):
+        fail("Only Word documents (.docx) can be templates. Save a .doc in Word as 'Word Document (.docx)'.")
+    data = upload.read()
+    try:
+        name = templates.check_name(request.form.get("name") or "")
+        found = templates.inspect(data)
+    except templates.TemplateError as exc:
+        fail(str(exc))
+    s, user, now = svc(), current_user(), utcnow()
+    with s.engine.connect() as conn:
+        version = templates.next_version(conn, tenant_id, name)
+    key = f"{tenant_id}/los/templates/{name.replace(' ', '_')}_v{version}_{now:%Y%m%d%H%M%S}.docx"
+    uri = s.store.put(key, data, templates.DOCX_TYPE)
+    with s.engine.begin() as conn:
+        template_id, version = templates.add(conn, tenant_id=tenant_id, name=name, file_name=upload.filename,
+                                             file_uri=uri, data=data, found=found, note=request.form.get("note"),
+                                             user=user, now=now)  # fmt: skip
+    audit.record(s.engine, user, "LOS_TEMPLATE_UPLOADED", tenant_id=tenant_id, target=name,
+                 after={"template_id": template_id, "version": version, "file": upload.filename})  # fmt: skip
+    return message(f"{name}: version {version} saved and in use ({len(found.placeholders)} placeholders).", 201,
+                   template_id=template_id, version=version)  # fmt: skip
+
+
+@bp.post("/templates/retire")
+@module_on
+@admin_only
+def retire_template() -> Any:
+    """Stop offering a template; its versions and the documents made from it are kept."""
+    from los import templates
+
+    b = body()
+    tenant_id, name, reason = str(b.get("tenant_id") or ""), str(b.get("name") or ""), str(b.get("reason") or "")
+    if not reason.strip():
+        fail("Give a reason.")
+    with svc().engine.begin() as conn:
+        if not templates.retire(conn, tenant_id, name):
+            fail(f"No template named {name} is in use.", 404)
+    audit.record(svc().engine, current_user(), "LOS_TEMPLATE_RETIRED", tenant_id=tenant_id, target=name,
+                 reason=reason[:500])  # fmt: skip
+    return message(f"{name}: no longer offered. Its versions and documents are kept.")
+
+
+@bp.get("/templates/<int:template_id>/file")
+@module_on
+def template_file(template_id: int) -> Any:
+    """Download a stored template version."""
+    from flask import Response
+
+    from app.ports.files import StoredFileNotFound
+    from los import templates
+
+    tenant_id = _tenant_required("templates")
+    s = svc()
+    with s.engine.connect() as conn:
+        t = templates.get(conn, tenant_id, template_id)
+    if t is None:
+        fail(f"Template {template_id} not found.", 404)
+    file_name = f"{t['name']} v{t['version']}.docx"
+    try:
+        url = s.store.download_url(t["file_uri"], file_name, templates.DOCX_TYPE)
+    except StoredFileNotFound:
+        fail("The template file no longer exists in storage.", 404)
+    audit.record(s.engine, current_user(), "FILE_DOWNLOADED", tenant_id=tenant_id, target=template_id,
+                 kind="los_template", file=file_name)  # fmt: skip
+    if url:
+        return jsonify(url=url, file_name=file_name)
+    return Response(s.store.read_chunks(t["file_uri"]), mimetype=templates.DOCX_TYPE,
+                    headers={"Content-Disposition": f'attachment; filename="{file_name}"'})  # fmt: skip
+
+
 @bp.get("/sanctions/<int:sanction_id>/document-data")
 @module_on
 def document_data(sanction_id: int) -> Any:
