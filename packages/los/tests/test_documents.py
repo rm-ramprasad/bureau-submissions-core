@@ -88,6 +88,12 @@ def test_the_data_of_a_sanction(engine):
     assert set(d["guarantor"]) == {p.name for p in doc.GUARANTOR} and d["guarantor"]["name"] == "R Kumar"
     assert d["fee_processing"] == "Rs. 20,000 (2.00%)" and d["fee_cersai"] == "Rs. 500 plus GST"
     assert d["fee_valuation"] == "NA" and d["corporate_guarantors"] == "Kumar Holdings"
+    assert (d["fee_processing_percent"], d["fee_processing_amount"], d["fee_cersai_percent"]) == (
+        "2.00",
+        "20,000",
+        "NA",
+    )
+    assert d["personal_guarantors"] == "R Kumar" and d["fee_valuation_amount"] == "NA"
     assert (d["primary_security"], d["collateral_security"], d["hypothecated_assets"]) == ("Stock", "Land", "CNC lathe")
     with engine.connect() as conn:
         assert doc.document_data(conn, sid, guarantor_number=2)["guarantor"]["name"] == "Kumar Holdings"

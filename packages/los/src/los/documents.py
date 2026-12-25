@@ -103,10 +103,13 @@ PLACEHOLDERS = _p(
     ("execution_date", "Execution date"),
     ("total_fees", "Total of the fees in rupees"),
     *((f"fee_{key}", f"{name} fee: amount (percent) plus GST, or NA") for key, (name, _) in FEES.items()),
+    *((f"fee_{key}_amount", f"{name} fee: amount in rupees, or NA") for key, (name, _) in FEES.items()),
+    *((f"fee_{key}_percent", f"{name} fee: percent (2.00), or NA") for key, (name, _) in FEES.items()),
     ("primary_security", "Primary security: the descriptions, one after another"),
     ("collateral_security", "Collateral security: the descriptions, one after another"),
     ("hypothecated_assets", "Hypothecated assets: the descriptions, one after another"),
     ("corporate_guarantors", "Corporate guarantors' names, one after another (NA when none)"),
+    ("personal_guarantors", "Personal guarantors' names, one after another (NA when none)"),
     ("total_fees_words", "Total of the fees in words"),
     ("today", "Date the document is made"),
 )
@@ -153,6 +156,8 @@ LISTS: dict[str, tuple[Placeholder, ...]] = {
         ("limit", "Limit in rupees"),
         ("outstanding", "Outstanding in rupees"),
         ("as_of_date", "Outstanding as on"),
+        ("limit_lakhs", "Limit in lakhs"),
+        ("outstanding_lakhs", "Outstanding in lakhs"),
     ),
     "conditions": _p(("number", "1, 2, 3 ..."), ("kind", "Kind"), ("text", "Condition"), ("due_date", "Due date")),
     "primary_securities": _p(("number", "1, 2, 3 ..."), ("description", "Description"), ("value", "Value in rupees")),
@@ -374,9 +379,17 @@ def document_data(conn: Connection, sanction_id: int, *, today: date | None = No
         text = r.get("document_description") or r.get("description") or r.get("security_type_text")
         return {"number": str(n), "description": _text(text), "value": indian(r.get("security_value"))}
 
-    def fee_text(key: str) -> str:
+    def fee_of(key: str) -> dict[str, Any] | None:
         words = FEES[key][1]
-        f = next((f for f in fees if any(w in _text(f.get("fee_code")).upper() for w in words)), None)
+        return next((f for f in fees if any(w in _text(f.get("fee_code")).upper() for w in words)), None)
+
+    def fee_part(key: str, part: str) -> str:
+        f = fee_of(key)
+        value = (indian(fee_amount(f)) if part == "amount" else percent(f.get("fee_percent"))) if f else ""
+        return value or NOT_APPLICABLE
+
+    def fee_text(key: str) -> str:
+        f = fee_of(key)
         if f is None:
             return NOT_APPLICABLE
         a, pct = fee_amount(f), f.get("fee_percent")
@@ -441,6 +454,8 @@ def document_data(conn: Connection, sanction_id: int, *, today: date | None = No
         "total_fees_words": amount_words(total) if fees else "",
         "today": day(today),
         **{f"fee_{key}": fee_text(key) for key in FEES},
+        **{f"fee_{key}_{part}": fee_part(key, part) for key in FEES for part in ("amount", "percent")},
+        "personal_guarantors": "; ".join(g["name"] for g in guarantors if g["kind"] == "Personal") or NOT_APPLICABLE,
         "primary_security": joined(primary_rows),
         "collateral_security": joined(collateral_rows),
         "hypothecated_assets": joined(assets),
@@ -453,7 +468,8 @@ def document_data(conn: Connection, sanction_id: int, *, today: date | None = No
                   "gst": "plus GST" if f.get("gst_extra") else ""} for n, f in enumerate(fees, 1)],
         "existing_facilities": [{"number": str(n), "name": _text(r.get("facility_name")),
                                  "limit": indian(r.get("limit_amount")), "outstanding": indian(r.get("outstanding_amount")),
-                                 "as_of_date": day(r.get("as_of_date"))}
+                                 "as_of_date": day(r.get("as_of_date")), "limit_lakhs": lakhs(r.get("limit_amount")),
+                                 "outstanding_lakhs": lakhs(r.get("outstanding_amount"))}
                                 for n, r in enumerate(_rows(conn, dm_sanction_existing_facility, sanction_id), 1)],
         "conditions": [{"number": str(n), "kind": _text(r.get("kind")), "text": _text(r.get("condition_text")),
                         "due_date": day(r.get("due_date"))}
