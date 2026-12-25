@@ -24,6 +24,7 @@ from canonical.master.tables import (
     dm_sanction_account,
     dm_sanction_holder,
     dm_sanction_identifier,
+    los_change_request,
 )
 from canonical.schema import ref_code_translation
 from canonical.staging.tables import input_load
@@ -152,7 +153,7 @@ def customer_detail(sanction_id: int):
 @bp.get("/customers/<int:sanction_id>/history")
 def customer_history(sanction_id: int):
     """Every recorded change to the sanction, its lists and its loan accounts, newest first: field, old and new value,
-    and the upload that made it."""
+    and the upload that made it, or the approved LOS change request (its maker and checker)."""
     s = svc()
     tenant_id = _tenant(request.args.get("tenant_id"))
     sanction = _sanction(s.engine, tenant_id, sanction_id)
@@ -162,11 +163,24 @@ def customer_history(sanction_id: int):
         account_changes = (c.entity == dm_sanction_account.name) & c.entity_key.in_(numbers or [""])
         sanction_changes = (c.entity != dm_sanction_account.name) & (c.entity_key == sanction["sanction_ref_key"])
         rows = conn.execute(select(c.change_id, c.entity, c.entity_key, c.field, c.old_value, c.new_value, c.load_id,
-                                   c.changed_at)
+                                   c.changed_at, c.change_request_id)
                             .where(c.tenant_id == tenant_id, or_(sanction_changes, account_changes))
                             .order_by(c.changed_at.desc(), c.change_id.desc()).limit(HISTORY_ROWS + 1)
                             ).mappings().all()  # fmt: skip
     changes = [dict(r) for r in rows[:HISTORY_ROWS]]
-    uploads = _upload_names(s.engine, {r["load_id"] for r in changes})
+    uploads = _upload_names(s.engine, {r["load_id"] for r in changes if not r["change_request_id"]})
+    requests = _change_requests(s.engine, {r["change_request_id"] for r in changes if r["change_request_id"]})
     return jsonify(changes=changes, truncated=len(rows) > HISTORY_ROWS, limit=HISTORY_ROWS,
-                   uploads={str(k): v for k, v in uploads.items()})  # fmt: skip
+                   uploads={str(k): v for k, v in uploads.items()},
+                   requests={str(k): v for k, v in requests.items()})  # fmt: skip
+
+
+def _change_requests(engine: Engine, ids: set[int]) -> dict[int, dict[str, Any]]:
+    """The LOS change requests behind changes (who made and who approved them, when)."""
+    if not ids:
+        return {}
+    r = los_change_request.c
+    with engine.connect() as conn:
+        rows = conn.execute(select(r.change_request_id, r.kind, r.maker, r.made_at, r.checker, r.checked_at)
+                            .where(r.change_request_id.in_(sorted(ids)))).mappings().all()  # fmt: skip
+    return {row["change_request_id"]: dict(row) for row in rows}

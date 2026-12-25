@@ -125,3 +125,21 @@ def test_refusals(setup, engine):
     assert maker.get("/los/changes/999")[0] == 404 and maker.post("/los/changes/999/approve")[0] == 404
     assert maker.get("/los/changes", state="LOST")[0] == 400
     assert maker.get("/los/changes", sanction_id=str(sid))[1]["requests"] == []
+
+
+def test_the_history_names_the_maker_and_the_checker(setup, engine):
+    make_api, sid = setup
+    maker, checker = make_api().as_user("priya"), make_api().as_user("ravi")
+    rid = maker.post("/los/changes", sanction_id=sid, changes={"sanction": {"full_name": "Acme Pvt"}})[1][
+        "change_request_id"
+    ]
+    checker.post(f"/los/changes/{rid}/approve")
+    status, hist = maker.get(f"/customers/{sid}/history", tenant_id=T)
+    assert status == 200
+    los_rows = [c for c in hist["changes"] if c["change_request_id"] == rid]
+    assert [(c["field"], c["old_value"], c["new_value"]) for c in los_rows] == [
+        ("full_name", "Acme Traders", "Acme Pvt")
+    ]
+    request = hist["requests"][str(rid)]
+    assert (request["maker"], request["checker"], request["kind"]) == ("priya", "ravi", "CHANGE")
+    assert hist["uploads"] == {} or all(int(k) != 0 for k in hist["uploads"])  # an LOS change is not an upload
