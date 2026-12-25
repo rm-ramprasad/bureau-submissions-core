@@ -40,6 +40,34 @@
     </ol>
   </div>
 
+  <!-- ===================== LOS: change a sanction with a checker's approval (only when the module is on) -->
+  <div class="panel" x-data x-cloak x-show="($store.app.user?.modules || []).includes('LOS')">
+    <h2>Change a sanction <span class="muted">(credit team: maker and checker)</span></h2>
+    <ol class="flow">
+      <li><div class="flow-step"><span class="flow-no">1</span><strong>Change</strong>
+        <span>A <b>credit maker</b> opens the sanction on <a href="customers.html">Sanctions</a>, clicks <b>Change</b>,
+          edits the fields and rows, then <b>Send for approval</b>.</span>
+        <details><summary>More detail</summary><ul>
+          <li>Commercial sanctions only for now.</li>
+          <li>Nothing is saved until it is approved: bureau files keep using the saved values.</li>
+          <li>One change at a time per sanction. <b>Cancel sanction</b> sends a cancellation the same way.</li>
+          <li>Changed your mind? <b>Withdraw</b> it on <a href="approvals.html?view=mine">Approvals, My changes</a>.</li></ul></details></div></li>
+      <li><div class="flow-step"><span class="flow-no">2</span><strong>Approve</strong>
+        <span>A <b>credit checker</b> opens <a href="approvals.html">Approvals</a> (the menu shows how many are waiting),
+          checks each <i>Was</i> and <i>Becomes</i>, then <b>Approve</b> or <b>Send back</b> with a comment.</span>
+        <details><summary>More detail</summary><ul>
+          <li>Nobody approves their own change, even holding both roles.</li>
+          <li>If the sanction changed since the change was sent, approval asks you to look at the sanction again
+            first; then approve or send it back.</li></ul></details></div></li>
+      <li><div class="flow-step"><span class="flow-no">3</span><strong>Check</strong>
+        <span>Approved changes are saved at once. The sanction's <b>History</b> tab shows every change with who
+          made it and who approved it.</span>
+        <details><summary>More detail</summary><ul>
+          <li>A sent-back change shows the checker's comment under <b>My changes</b>.</li>
+          <li>The next request uses the approved values.</li></ul></details></div></li>
+    </ol>
+  </div>
+
   <!-- ===================== the request (details folded) -->
   <div class="panel">
     <h2>Submit to the bureaus</h2>
@@ -120,6 +148,8 @@
     <ul>
       <li><a href="rules.html">Rules &amp; policies</a> is read-only for users; administrators (the Bureau Submission – Admins group) change rules and parameters.</li>
       <li>Every change is recorded in <a href="audit.html">Audit</a>.</li>
+      <li><a href="admin.html">Admin settings</a>, <b>Modules</b>: switch the LOS on or off. With it on, <b>Credit
+        roles (LOS)</b> gives each user Credit maker and/or Credit checker (users appear after their first sign-in).</li>
     </ul>
   </details>
 </main>
