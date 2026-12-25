@@ -28,10 +28,10 @@ from typing import Any
 import yaml
 
 from bureau_core.text import normalise_header
-from canonical.master.tables import HOLDER_LISTS, SANCTION_LISTS, dm_sanction, dm_sanction_holder
+from canonical.master.tables import HOLDER_LISTS, LOS_LISTS, SANCTION_LISTS, dm_sanction, dm_sanction_holder
 from canonical.staging.spec import SpecError, load_spec, type_file
 
-LISTS = {**{name: t for name, t in HOLDER_LISTS.items()}, **SANCTION_LISTS, "holders": dm_sanction_holder}
+LISTS = {**{name: t for name, t in HOLDER_LISTS.items()}, **SANCTION_LISTS, **LOS_LISTS, "holders": dm_sanction_holder}
 
 
 @dataclass(frozen=True)
@@ -114,14 +114,14 @@ def parse(data: Any, submission_type: str) -> PageLayout:
         if not isinstance(raw, dict) or not {"title", "sheet"} <= set(raw) <= {"title", "sheet", "fields", "tables"}:
             raise SpecError(f"{where}: tab #{i + 1} needs title and sheet, and may have fields and tables")
         title, sheet = str(raw["title"]), str(raw["sheet"])
-        if sheet not in sheets:
+        if sheet and sheet not in sheets:  # "" = a tab of LOS fields with no workbook sheet: labels only
             raise SpecError(f"{where}: {title}: {sheet!r} is not a sheet of the workbook layout")
         at = f"{where}: {title}"
         fields = []
         for name, f in (raw.get("fields") or {}).items():
             if name not in sanction_cols:
                 raise SpecError(f"{at}: {name!r} is not a field of dm_sanction")
-            fields.append(_field(name, f, sheets[sheet], at))
+            fields.append(_field(name, f, sheets.get(sheet, set()), at))
         tables = []
         for t in raw.get("tables") or []:
             if not isinstance(t, dict) or set(t) != {"list", "title", "columns"} or t["list"] not in LISTS:
@@ -130,7 +130,9 @@ def parse(data: Any, submission_type: str) -> PageLayout:
             bad = [c for c in t["columns"] if c not in cols]
             if bad:
                 raise SpecError(f"{at}: {t['list']} has no fields {bad}")
-            columns = tuple(_field(c, v, sheets[sheet], f"{at}: {t['list']}") for c, v in t["columns"].items())
+            columns = tuple(
+                _field(c, v, sheets.get(sheet, set()), f"{at}: {t['list']}") for c, v in t["columns"].items()
+            )
             tables.append(TableLayout(str(t["list"]), str(t["title"]), columns))
         tabs.append(Tab(title, sheet, tuple(fields), tuple(tables)))
     return PageLayout(submission_type, tuple(tabs))

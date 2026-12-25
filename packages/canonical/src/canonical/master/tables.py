@@ -146,6 +146,10 @@ dm_sanction = Table(
     # row_version, so a change request made on an older version is refused at approval ("reload")
     Column("status", Unicode(20), nullable=False, server_default=SANCTION_APPROVED),
     Column("row_version", Integer, nullable=False, server_default="1"),
+    # ADR 0006 (migration 038), LOS only: the sanction documents' kind attention and the borrower's signatory
+    Column("contact_person_designation", Unicode(100)),
+    Column("authorised_signatory_name", Unicode(200)),
+    Column("authorised_signatory_designation", Unicode(100)),
     UniqueConstraint("tenant_id", "sanction_ref_key", name="uq_dm_sanction_ref_key"),
 )
 
@@ -208,9 +212,24 @@ dm_sanction_address = _sanction_list(
     Column("priority", Integer),
     holder=True,
 )
-dm_sanction_guarantor = _sanction_list("dm_sanction_guarantor", *_like("guarantor", "account_key"))  # GS
+dm_sanction_guarantor = _sanction_list(  # GS; the last 8 columns are LOS only (ADR 0006, migration 038)
+    "dm_sanction_guarantor",
+    *_like("guarantor", "account_key"),
+    Column("email", Unicode(200)),
+    Column("relative_type", _code()),  # S/o, D/o, W/o, C/o
+    Column("relative_name", Unicode(200)),
+    Column("designation", Unicode(100)),
+    Column("legal_constitution", _code()),
+    Column("relationship_to_borrower", Unicode(100)),
+    Column("guarantee_amount", _AMOUNT),  # empty = the full loan amount
+    Column("board_resolution_date", Date),
+)
 dm_sanction_relationship = _sanction_list("dm_sanction_relationship", *_like("relationship", "party_key"))  # RS
-dm_sanction_security = _sanction_list("dm_sanction_security", *_like("security", "account_key"))  # SS
+dm_sanction_security = _sanction_list(  # SS; document_description is LOS only (ADR 0006, migration 038): not the
+    "dm_sanction_security",  # bureau's security description, so the bureau files never pick it up
+    *_like("security", "account_key"),
+    Column("document_description", Unicode(2000)),
+)
 dm_sanction_cheque = _sanction_list("dm_sanction_cheque", *_like("cheque_dishonour", "account_key"))  # CD
 dm_sanction_nesl_security = _sanction_list(  # NeSL_Security sheet (owner 2026-12-06, migration 030): NeSL Part B
     "dm_sanction_nesl_security",
@@ -226,6 +245,60 @@ dm_sanction_nesl_security = _sanction_list(  # NeSL_Security sheet (owner 2026-1
     Column("roc_charge_id", Unicode(50)),
     Column("cersai_id", Unicode(50)),
     Column("remarks", Unicode(300)),
+    Column("location", Unicode(200)),  # LOS only (ADR 0006, migration 038): the hypothecation schedule
+)
+
+# ---------------------------------------------------------------------------------------------- LOS sanction details
+# ADR 0006 (migration 038): what the sanction documents need. Customer tables (dm_), kept by the LOS only (an upload
+# never writes them), keyed like the other lists (sanction, seq). Terms are one row (seq 1).
+dm_sanction_terms = _sanction_list(
+    "dm_sanction_terms",
+    Column("sanction_date", Date),
+    Column("loan_type", _code()),
+    Column("facility_name", _code()),
+    Column("loan_purpose", Unicode(500)),
+    Column("sanctioned_amount", _AMOUNT),
+    Column("interest_rate", _RATE),  # % a year
+    Column("interest_type", _code()),  # fixed / floating / hybrid
+    Column("tenor_months", Integer),
+    Column("repayment_terms", Unicode(1000)),
+    Column("emi_count", Integer),
+    Column("emi_amount", _AMOUNT),
+    Column("repayment_commencement", Unicode(200)),
+    Column("disbursal_schedule", Unicode(500)),
+    Column("prepayment_charges", Unicode(1000)),
+    Column("delayed_payment_charges", Unicode(1000)),
+    Column("travel_visit_charges", Unicode(500)),
+    Column("overdue_interest", Unicode(500)),
+    Column("place_of_execution", Unicode(100)),
+    Column("jurisdiction", Unicode(100)),
+    Column("agreement_date", Date),
+    Column("execution_date", Date),
+)
+dm_sanction_fee = _sanction_list(
+    "dm_sanction_fee",
+    Column("fee_code", _code()),  # processing, insurance, valuation, legal, CERSAI, credit bureau, ...
+    Column("amount", _AMOUNT),
+    Column("fee_percent", _RATE),
+    Column("basis", _code()),  # of loan amount / of limit
+    Column("frequency", _code()),  # one-time / recurring
+    Column("payable_to", _code()),  # lender / third party
+    Column("gst_extra", Boolean),
+    Column("include_in_apr", Boolean),
+)
+dm_sanction_existing_facility = _sanction_list(
+    "dm_sanction_existing_facility",
+    Column("facility_name", Unicode(200)),
+    Column("limit_amount", _AMOUNT),
+    Column("outstanding_amount", _AMOUNT),
+    Column("as_of_date", Date),
+)
+dm_sanction_condition = _sanction_list(
+    "dm_sanction_condition",
+    Column("kind", _code()),  # specific / precedent / subsequent / covenant
+    Column("condition_text", Unicode(2000)),
+    Column("due_date", Date),
+    Column("status", _code()),  # open / met / waived
 )
 
 dm_sanction_account = Table(
@@ -304,6 +377,12 @@ SANCTION_LISTS = {  # list name -> table (keyed by sanction, seq)
     "cheques": dm_sanction_cheque,
     "nesl_securities": dm_sanction_nesl_security,
 }
+LOS_LISTS = {  # list name -> table: kept by the LOS only; an upload never writes them (ADR 0006)
+    "terms": dm_sanction_terms,
+    "fees": dm_sanction_fee,
+    "existing_facilities": dm_sanction_existing_facility,
+    "conditions": dm_sanction_condition,
+}
 
 
 # ---------------------------------------------------------------------------------------------- LOS change requests
@@ -353,6 +432,10 @@ MASTER_TABLES = (
     dm_sanction_security,
     dm_sanction_cheque,
     dm_sanction_nesl_security,
+    dm_sanction_terms,
+    dm_sanction_fee,
+    dm_sanction_existing_facility,
+    dm_sanction_condition,
     dm_sanction_account,
     dm_change_log,
     los_change_request,  # an upload checks it for open LOS requests (ADR 0005)

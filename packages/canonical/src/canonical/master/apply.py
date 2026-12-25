@@ -32,6 +32,7 @@ from sqlalchemy import Connection, Engine, Table, delete, insert, select, update
 from canonical.db import utcnow
 from canonical.master.tables import (
     HOLDER_LISTS,
+    REQUEST_APPROVED,
     REQUEST_PENDING,
     SANCTION_LISTS,
     dm_change_log,
@@ -68,8 +69,20 @@ ORDER_FREE = {"dm_sanction_guarantor", "dm_sanction_relationship", "dm_sanction_
 ORDER_FREE_IGNORED = {"seq", "related_key"}
 
 
-def _fields(table: Table, *keys: str) -> tuple[str, ...]:
-    return tuple(c.name for c in table.columns if c.name not in _SYSTEM and c.name not in keys)
+# Columns the LOS keeps and an upload never writes (ADR 0006, migration 038): the documents' fields
+LOS_ONLY = {
+    "dm_sanction": {"contact_person_designation", "authorised_signatory_name", "authorised_signatory_designation"},
+    "dm_sanction_guarantor": {"email", "relative_type", "relative_name", "designation", "legal_constitution",
+                              "relationship_to_borrower", "guarantee_amount", "board_resolution_date"},
+    "dm_sanction_security": {"document_description"},
+    "dm_sanction_nesl_security": {"location"},
+}  # fmt: skip
+
+
+def _fields(table: Table, *keys: str, los: bool = False) -> tuple[str, ...]:
+    """A table's data fields; the LOS-only ones only when `los` (the LOS write service)."""
+    skip = _SYSTEM | set(keys) | (set() if los else LOS_ONLY.get(table.name, set()))
+    return tuple(c.name for c in table.columns if c.name not in skip)
 
 
 PERSON_FIELDS = _fields(dm_sanction, "sanction_id", "tenant_id", "sanction_reference_number", "party_kind")
@@ -371,6 +384,28 @@ class _Applier:
                                    f"{saved} in the workbook and upload it again."})  # fmt: skip
         return held
 
+    def _kept_by_los(self, ss: dict[str, _Sanction]) -> set[str]:
+        """KEPT_BY_LOS (ADR 0005/0006, owner 2026-12-25): a sanction created or changed in the LOS is kept there; an
+        upload does not overwrite it (it may hold fields only the LOS has). The rest of the upload is saved."""
+        r = los_change_request.c
+        held: set[str] = set()
+        for part in _chunks(sorted(ss)):
+            q = (
+                select(r.sanction_ref_key)
+                .distinct()
+                .where(r.tenant_id == self.tenant_id, r.state == REQUEST_APPROVED, r.sanction_ref_key.in_(part))
+            )
+            for (key,) in self.conn.execute(q):
+                held.add(key)
+                ref = ss[key].ref
+                self.result.items.append({"code": "KEPT_BY_LOS", "sanction_reference_number": ref,
+                    "message": f"Not saved: {ref} has been changed in the LOS, so it is kept there. Make the "
+                               "change on its Sanctions page (Change), not in a workbook."})  # fmt: skip
+        if held:
+            self.result.warnings.append(f"{len(held)} sanction(s) are kept in the LOS and were not saved (see the "
+                                        "list).")  # fmt: skip
+        return held
+
     def _pending_in_los(self, ss: dict[str, _Sanction]) -> set[str]:
         """PENDING_CHANGE (owner 2026-12-24): a sanction with a change waiting for approval in the LOS is not saved,
         so an upload never writes under a checker's feet; the rest of the upload is saved."""
@@ -395,7 +430,10 @@ class _Applier:
         res = self.result
         ss: dict[str, _Sanction] = _first_wins([_sanction(s) for s in sanctions], lambda s: s.key, "Sanction(s)",
                                                res.warnings, res.items)  # fmt: skip
-        held = self._spelled_otherwise(ss) | self._pending_in_los(ss)
+        pending = self._pending_in_los(ss)
+        held = (
+            self._spelled_otherwise(ss) | pending | self._kept_by_los({k: v for k, v in ss.items() if k not in pending})
+        )
         for key in held:
             del ss[key]
         sanction_ids = self._upsert(dm_sanction, "sanction_id", "sanction_ref_key",
