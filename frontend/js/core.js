@@ -283,7 +283,8 @@ if (JUST_SIGNED_IN && document.body) Splash.show("Signing you in…");
 
 document.addEventListener("alpine:init", () => {
   try { localStorage.removeItem("tenant"); } catch (e) { /* none */ }     // left over from the NBFC selector
-  Alpine.store("app", { tenant: "", meta: null, user: null, health: null, attention: null, bellOpen: false, flashes: [] });
+  Alpine.store("app", { tenant: "", meta: null, user: null, health: null, attention: null, bellOpen: false, flashes: [],
+                        losPending: 0 });
   try {
     const next = JSON.parse(sessionStorage.getItem("flash") || "null");
     sessionStorage.removeItem("flash");
@@ -293,6 +294,9 @@ document.addEventListener("alpine:init", () => {
   Promise.all([Api.get("/me"), Api.get("/meta"), Api.get("/health")]).then(([me, meta, health]) => {
     const s = Alpine.store("app");
     Object.assign(s, { user: me, meta, health, tenant: meta.tenant || "" });
+    if ((me.modules || []).includes("LOS")) {      // LOS: changes waiting for a checker, counted in the menu
+      Api.get("/los/changes", { state: "PENDING" }).then((r) => { s.losPending = r.requests.length; }).catch(() => {});
+    }
     if (sessionStorage.getItem("signed-in")) {      // right after the sign-in redirect: record the login once
       sessionStorage.removeItem("signed-in");
       Api.post("/session").catch(() => {});        // after /me, so the welcome shows the previous sign-in
@@ -322,6 +326,7 @@ const NAV = [
   ["Main"], ["howto", "howto.html", "How to", "help"], ["dashboard", "index.html", "Dashboard", "dashboard"],
   ["new", "batch.html", "New request", "new"], ["uploads", "uploads.html", "Uploads", "plus"],
   ["customers", "customers.html", "Sanctions", "view"],
+  ["approvals", "approvals.html", "Approvals", "audit", "LOS"],
   ["quality", "quality.html", "Data quality", "audit"],
   ["Reports"], ["tracker", "tracker.html", "Submission tracker", "tracker"],
   ["tudf", "tudf.html", "File viewer", "view"], ["files", "files.html", "Submitted files", "files"],
@@ -341,9 +346,15 @@ function renderShell() {
   const main = document.querySelector("main.content");
   if (!main) return;
   const active = document.body.dataset.nav;
-  const nav = NAV.map(([key, href, label, ic]) => {
+  const nav = NAV.map(([key, href, label, ic, module]) => {
     if (!href && !label) return `<div class="nav-group">${key}</div>`;
     if (!href) return `<span class="nav-item soon" title="Coming in a later step">${icon(ic)}<span>${label}</span><em>soon</em></span>`;
+    if (module) {  // an optional module's page: shown only when the module is on for this NBFC
+      return `<a class="nav-item ${key === active ? "active" : ""}" href="${href}" x-cloak
+        x-show="($store.app.user?.modules || []).includes('${module}')">${icon(ic)}<span>${label}</span>
+        <span class="nav-count" x-show="$store.app.losPending" x-text="$store.app.losPending"
+              title="Changes waiting for a credit checker"></span></a>`;
+    }
     return `<a class="nav-item ${key === active ? "active" : ""}" href="${href}">${icon(ic)}<span>${label}</span></a>`;
   }).join("");
   const shell = document.createElement("div");

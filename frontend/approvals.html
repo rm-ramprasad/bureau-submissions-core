@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Approvals · Open Terrace Analytics</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="app.css">
+  <script defer src="vendor/oidc-client-ts.min.js"></script>
+  <script defer src="js/core.js"></script>
+  <script defer src="js/approvals.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
+</head>
+<body data-nav="approvals" data-crumb="Approvals">
+<main class="content" x-data="approvalsPage">
+  <div class="page-head">
+    <div>
+      <h1>Approvals</h1>
+      <p class="subtitle">Changes to sanctions made by credit makers. A change is saved to the customer tables only
+        when a credit checker approves it; nobody approves their own change.</p>
+    </div>
+  </div>
+
+  <div class="panel" x-show="off"><div class="panel-body muted">The LOS module is not switched on (Admin
+    settings, Modules).</div></div>
+
+  <div x-show="!off">
+    <div class="segmented" style="margin-bottom: 16px">
+      <a href="#" :class="view === 'queue' && 'on'" @click.prevent="show('queue')">Waiting for approval</a>
+      <a href="#" :class="view === 'mine' && 'on'" @click.prevent="show('mine')">My changes</a>
+    </div>
+
+    <div class="panel flush">
+      <div class="panel-body muted" x-show="list && !list.length"
+           x-text="view === 'queue' ? 'Nothing is waiting for approval.' : 'You have not sent any changes.'"></div>
+      <div class="table-wrap" x-show="list?.length"><table>
+        <thead><tr><th>Request</th><th>Sanction</th><th>Kind</th><th>Made by</th><th>Made</th><th>State</th>
+          <th>Checked by</th><th>Comment</th></tr></thead>
+        <tbody>
+          <template x-for="r in list || []" :key="r.change_request_id">
+            <tr :class="{ selected: d?.change_request_id === r.change_request_id }">
+              <td><a href="#" @click.prevent="open(r.change_request_id)" x-text="'#' + r.change_request_id"></a></td>
+              <td class="mono" x-text="r.sanction_ref_key"></td>
+              <td x-text="kindLabel(r.kind)"></td>
+              <td x-text="r.maker"></td>
+              <td x-text="F.dt(r.made_at)"></td>
+              <td><span class="badge" :class="stateBadge(r.state)" x-text="stateLabel(r.state)"></span></td>
+              <td x-text="r.checker || ''"></td>
+              <td x-text="r.checker_comment || ''"></td>
+            </tr>
+          </template>
+        </tbody>
+      </table></div>
+    </div>
+
+    <template x-if="d">
+      <div class="panel">
+        <div class="panel-head"><h2 x-text="`Request #${d.change_request_id}: ${kindLabel(d.kind)} of ${d.changes.sanction_reference_number}`"></h2></div>
+        <div class="panel-body">
+          <p>Made by <b x-text="d.maker"></b> on <span x-text="F.dt(d.made_at)"></span>.
+            <span x-show="d.sanction_id"><a :href="`customer.html?id=${d.sanction_id}`">Open the sanction</a>.</span>
+            <span class="badge" :class="stateBadge(d.state)" x-text="stateLabel(d.state)"></span>
+            <span x-show="d.checker" x-text="`by ${d.checker} on ${F.dt(d.checked_at)}`"></span></p>
+          <p x-show="d.checker_comment"><b>Comment:</b> <span x-text="d.checker_comment"></span></p>
+          <p x-show="d.changes.status"><b>The sanction is cancelled:</b> it is no longer reported to the bureaus.</p>
+          <p class="hint" x-show="conflict" x-text="conflict"></p>
+        </div>
+
+        <div class="table-wrap" x-show="rows().length"><table>
+          <thead><tr><th>Part</th><th>Row</th><th>Field</th><th>Was</th><th>Becomes</th></tr></thead>
+          <tbody>
+            <template x-for="(c, n) in rows()" :key="n">
+              <tr>
+                <td x-text="c.part"></td><td x-text="c.row"></td><td x-text="c.field"></td>
+                <td x-text="c.was"></td><td><b x-text="c.becomes"></b></td>
+              </tr>
+            </template>
+          </tbody>
+        </table></div>
+
+        <div class="panel-body row" x-show="d.state === 'PENDING'">
+          <template x-if="canCheck()">
+            <div class="row">
+              <div><label for="comment">Comment (needed to send back)</label>
+                <input type="text" id="comment" x-model="comment" size="50"></div>
+              <div><button @click="decide('approve')" :disabled="busy">Approve</button></div>
+              <div><button class="secondary" @click="decide('reject')" :disabled="busy || !comment.trim()">Send back</button></div>
+            </div>
+          </template>
+          <div x-show="isMine()"><button class="secondary" @click="decide('withdraw')" :disabled="busy">Withdraw</button></div>
+          <p class="muted" x-show="isMine() && !canCheck()">Waiting for a credit checker.</p>
+          <p class="muted" x-show="isMine() && canCheck()">You made this change: another credit checker approves it.</p>
+        </div>
+      </div>
+    </template>
+  </div>
+</main>
+</body>
+</html>

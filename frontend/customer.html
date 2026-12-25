@@ -39,7 +39,8 @@
     </div>
 
     <div class="panel" x-show="los && !los.editable && los.reason">
-      <div class="panel-body" x-text="los?.reason"></div>
+      <div class="panel-body"><span x-text="los?.reason"></span>
+        <a x-show="los?.pending" :href="`approvals.html?id=${los?.pending?.change_request_id}`">See the change</a></div>
     </div>
     <div class="panel" x-show="los?.editable && !los.roles.includes('CREDIT_MAKER')">
       <div class="panel-body muted">To change this sanction you need the Credit maker role (Admin settings).</div>
