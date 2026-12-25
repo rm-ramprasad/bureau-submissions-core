@@ -238,3 +238,32 @@ def test_a_cancellation_is_not_checked(setup, engine):
         conn.execute(update(dm_sanction).where(dm_sanction.c.sanction_id == sid).values(legal_constitution=None))
     rid = maker.post("/los/changes", sanction_id=sid, kind="CANCEL")[1]["change_request_id"]
     assert checker.post(f"/los/changes/{rid}/approve")[0] == 200
+
+
+def test_sanctioned_not_disbursed_lists_what_the_lms_has_no_account_for(setup, engine):
+    """L2-4 (#216): approved commercial sanctions whose reference is in no LMS fetch so far."""
+    from datetime import date
+
+    from canonical.lms_cr import lms_cr_commercial as lms
+
+    make_api, _ = setup
+    maker, checker = make_api().as_user("priya"), make_api().as_user("ravi")
+    out = maker.get("/los/not-disbursed")[1]
+    assert [s["sanction_reference_number"] for s in out["sanctions"]] == ["SR/1"]  # SR/2 is a consumer sanction
+    assert out["last_lms_date"] is None and out["sanctions"][0]["entered_in"] == "Upload"
+
+    new = {"sanction": {"full_name": "Zen Ltd", "legal_constitution": "HUF"},
+           "lists": {"dm_sanction_address": [{"holder_seq": 0, "seq": 1, **ADDRESS}],
+                     "dm_sanction_terms": [{"seq": 1, "sanction_date": "2026-12-20", "sanctioned_amount": "500000"}]}}  # fmt: skip
+    rid = maker.post("/los/changes", kind="NEW", sanction_reference_number="ZN/1", changes=new)[1]["change_request_id"]
+    assert [s["sanction_reference_number"] for s in maker.get("/los/not-disbursed")[1]["sanctions"]] == ["SR/1"]
+    checker.post(f"/los/changes/{rid}/approve")
+    with engine.begin() as conn:  # the LMS has an account for SR/1 (spelled differently)
+        conn.execute(lms.insert().values(AccountNumber="A1", SanctionRefNo="SR-1", transactiondate=date(2026, 12, 23)))
+    out = maker.get("/los/not-disbursed")[1]
+    assert [(s["sanction_reference_number"], s["entered_in"]) for s in out["sanctions"]] == [("ZN/1", "LOS")]
+    assert out["sanctions"][0]["sanctioned_amount"] == "500000.00" and out["last_lms_date"] == "2026-12-23"
+
+    rid = maker.post("/los/changes", sanction_id=_id(engine, "ZN1"), kind="CANCEL")[1]["change_request_id"]
+    checker.post(f"/los/changes/{rid}/approve")
+    assert maker.get("/los/not-disbursed")[1]["sanctions"] == []  # a cancelled sanction is not waiting

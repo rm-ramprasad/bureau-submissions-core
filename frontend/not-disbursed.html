@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Not disbursed · Open Terrace Analytics</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="app.css">
+  <script defer src="vendor/oidc-client-ts.min.js"></script>
+  <script defer src="js/core.js"></script>
+  <script defer src="js/not-disbursed.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
+</head>
+<body data-nav="notdisbursed" data-crumb="Not disbursed">
+<main class="content" x-data="notDisbursedPage">
+  <div class="page-head">
+    <div>
+      <h1>Sanctioned, not disbursed</h1>
+      <p class="subtitle">Approved commercial sanctions the loan system (LMS) has no loan account for yet. They reach
+        the bureau file once the LMS has the account; nothing needs doing here unless a sanction is no longer going
+        ahead (then cancel it on its page).</p>
+    </div>
+  </div>
+
+  <div class="panel" x-show="off"><div class="panel-body muted">The LOS module is not switched on (Admin
+    settings, Modules).</div></div>
+
+  <div class="panel flush" x-show="!off && data">
+    <div class="panel-body muted">
+      <span x-text="`${data?.sanctions.length || 0} sanction(s).`"></span>
+      <span x-show="data?.last_lms_date" x-text="`Checked against every LMS fetch so far (latest: ${F.d(data?.last_lms_date)}).`"></span>
+      <span x-show="data && !data.last_lms_date">No LMS figures have been fetched yet, so every sanction is listed;
+        they are fetched when a request is validated.</span>
+    </div>
+    <div class="table-wrap" x-show="data?.sanctions.length"><table>
+      <thead><tr><th>Sanction</th><th>Borrower</th><th>Sanction date</th><th class="num">Sanctioned amount</th>
+        <th>Facility</th><th>Entered by</th><th>Last changed</th></tr></thead>
+      <tbody>
+        <template x-for="s in data?.sanctions || []" :key="s.sanction_id">
+          <tr>
+            <td class="mono"><a :href="`customer.html?id=${s.sanction_id}`" x-text="s.sanction_reference_number"></a></td>
+            <td x-text="s.full_name"></td>
+            <td x-text="F.d(s.sanction_date) || '—'"></td>
+            <td class="num" x-text="F.num(s.sanctioned_amount)"></td>
+            <td x-text="s.facility_name || ''"></td>
+            <td x-text="s.entered_in === 'LOS' ? 'LOS' : 'Upload'"></td>
+            <td x-text="F.dt(s.updated_at)"></td>
+          </tr>
+        </template>
+      </tbody>
+    </table></div>
+  </div>
+</main>
+</body>
+</html>

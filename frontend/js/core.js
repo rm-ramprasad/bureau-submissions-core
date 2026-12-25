@@ -327,6 +327,7 @@ const NAV = [
   ["new", "batch.html", "New request", "new"], ["uploads", "uploads.html", "Uploads", "plus"],
   ["customers", "customers.html", "Sanctions", "view"],
   ["approvals", "approvals.html", "Approvals", "audit", "LOS"],
+  ["notdisbursed", "not-disbursed.html", "Not disbursed", "view", "LOS"],
   ["quality", "quality.html", "Data quality", "audit"],
   ["Reports"], ["tracker", "tracker.html", "Submission tracker", "tracker"],
   ["tudf", "tudf.html", "File viewer", "view"], ["files", "files.html", "Submitted files", "files"],
