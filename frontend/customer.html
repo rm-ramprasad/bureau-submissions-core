@@ -17,12 +17,20 @@
   <div>
     <div class="page-head">
       <div>
-        <h1 x-text="d.sanction.full_name || d.sanction.sanction_reference_number"></h1>
-        <p class="subtitle">Sanction <span class="mono" x-text="d.sanction.sanction_reference_number"></span>
+        <h1 x-show="creating">New sanction</h1>
+        <div class="row" x-show="creating">
+          <div><label for="new-ref">Sanction Reference Number</label>
+            <input id="new-ref" type="text" size="30" x-model="draft.sanction.sanction_reference_number"
+                   placeholder="as on the sanction letter" x-show="draft"></div>
+          <p class="hint">Commercial. Fill in the tabs below, then <b>Send for approval</b>; it becomes a sanction when a
+            credit checker approves it.</p>
+        </div>
+        <h1 x-show="!creating" x-text="d.sanction.full_name || d.sanction.sanction_reference_number"></h1>
+        <p class="subtitle" x-show="!creating">Sanction <span class="mono" x-text="d.sanction.sanction_reference_number"></span>
           · <span x-text="kindLabel(d.sanction.party_kind)"></span>
           · <span x-text="`${d.accounts.length} loan account(s)`"></span>
           <span class="badge b-FAILED" x-show="!d.sanction.is_active">Inactive</span></p>
-        <p class="hint">First saved by <span x-text="upload(d.sanction.first_load_id)"></span>; last changed by
+        <p class="hint" x-show="!creating">First saved by <span x-text="upload(d.sanction.first_load_id)"></span>; last changed by
           <span x-text="upload(d.sanction.last_load_id)"></span>.
           <span x-show="!los">To correct it, upload a workbook with the corrected rows on the Uploads page.</span>
           <span x-show="los">Changes are made here and saved once a credit checker approves them.</span></p>
@@ -47,11 +55,11 @@
     </div>
     <div class="panel sticky" x-show="editing">
       <div class="panel-body row">
-        <span><b>Changing this sanction.</b>
+        <span><b x-text="creating ? 'New sanction.' : 'Changing this sanction.'"></b>
           <span x-show="!changedCount()">Edit a field or a row in any tab below; then send it for approval.</span>
           <span x-show="changedCount()" x-text="`${changedCount()} part(s) changed.`"></span>
           Nothing is saved until a credit checker approves it.</span>
-        <button @click="propose('CHANGE')" :disabled="sending || !changedCount()">Send for approval</button>
+        <button @click="propose(creating ? 'NEW' : 'CHANGE')" :disabled="sending || !changedCount()">Send for approval</button>
         <button class="secondary" @click="stopEdit()" :disabled="sending">Discard</button>
       </div>
     </div>
@@ -60,7 +68,7 @@
       <template x-for="(t, i) in tabs()" :key="t.title">
         <a href="#" :class="tab === i && 'on'" @click.prevent="tab = i" x-text="t.title"></a>
       </template>
-      <a href="#" :class="tab === 'history' && 'on'" @click.prevent="showHistory()">History</a>
+      <a href="#" x-show="!creating" :class="tab === 'history' && 'on'" @click.prevent="showHistory()">History</a>
     </div>
 
     <template x-for="(t, i) in tabs()" :key="t.title">

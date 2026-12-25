@@ -57,11 +57,25 @@ document.addEventListener("alpine:init", () => {
     draft: null,      // the maker's edits: { sanction: {...}, lists: { name: [rows] } }
     sending: false,
 
+    creating: !!F.param("new"),   // L2-2: a new sanction (customer.html?new=1)
+
     async init() {
+      if (this.creating) return this.initNew();
       try {
         this.d = await Api.get(`/customers/${F.param("id")}`, { tenant_id: this.$store.app.tenant || "" });
       } catch (e) { App.error(e); }
       await this.loadLos();
+    },
+    // a blank sanction with the commercial tabs, straight into the form
+    async initNew() {
+      try {
+        const form = await Api.get("/los/new-sanction");
+        this.los = form;
+        this.d = { sanction: { party_kind: "ENTITY", sanction_reference_number: "" }, holders: [], holder_lists: {},
+                   lists: {}, accounts: [], uploads: {}, submission_type: form.submission_type, layout: form.layout,
+                   codes: form.codes };
+        if (form.editable) this.startEdit();
+      } catch (e) { App.error(e); }
     },
     async loadLos() {
       try { this.los = await Api.get(`/los/sanctions/${F.param("id")}/edit`); } catch { this.los = null; }
@@ -81,7 +95,10 @@ document.addEventListener("alpine:init", () => {
       this.draft = { sanction: clone(this.d.sanction), lists };
       this.editing = true;
     },
-    stopEdit() { this.editing = false; this.draft = null; },
+    stopEdit() {
+      if (this.creating) { location.href = "customers.html"; return; }
+      this.editing = false; this.draft = null;
+    },
     editRows(tb) {
       const rows = this.draft.lists[tb.list] || [];
       return HOLDER_LISTS.has(tb.list) ? rows.filter((r) => r.holder_seq === 0) : rows;
@@ -125,11 +142,16 @@ document.addEventListener("alpine:init", () => {
     async propose(kind) {
       const body = { sanction_id: Number(F.param("id")), kind };
       if (kind === "CHANGE") body.changes = this.changes();
+      if (kind === "NEW") {
+        Object.assign(body, { sanction_id: null, changes: this.changes(),
+                              sanction_reference_number: (this.draft.sanction.sanction_reference_number || "").trim() });
+      }
       else if (!confirm("Send a cancellation of this sanction for approval? Once approved, it is no longer reported.")) return;
       this.sending = true;
       try {
         const out = await Api.post("/los/changes", body);
         App.flash(out.message);
+        if (kind === "NEW") { location.href = `approvals.html?view=mine&id=${out.change_request_id}`; return; }
         this.stopEdit();
         await this.loadLos();
       } catch (e) { App.error(e); } finally { this.sending = false; }

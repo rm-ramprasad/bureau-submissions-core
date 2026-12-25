@@ -20,10 +20,14 @@
         to see its borrower, co-borrowers, contact details, loan accounts and what each upload changed. To correct a
         record, upload a workbook with the corrected rows on the Uploads page.</p>
     </div>
+    <div class="row">
+    <a class="button" href="customer.html?new=1" x-cloak
+       x-show="($store.app.user?.modules || []).includes('LOS') && ($store.app.user?.roles || []).includes('CREDIT_MAKER')">New sanction</a>
     <div class="segmented">
       <template x-for="k in kinds" :key="k.value">
         <a href="#" :class="k.value === kind && 'on'" @click.prevent="kind = k.value; search(1)" x-text="k.label"></a>
       </template>
+    </div>
     </div>
   </div>
 

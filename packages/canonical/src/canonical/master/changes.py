@@ -330,6 +330,9 @@ def approve(engine: Engine, change_request_id: int, checker: str, *, comment: st
             note(name, "*list*", _dumps(change["old"]), _dumps(change["new"]))
         conn.execute(insert(dm_change_log), log)
         _close(conn, change_request_id, REQUEST_APPROVED, checker, now, comment)
+        if row["kind"] == CHANGE_NEW:  # the request now points at the sanction it created
+            conn.execute(update(los_change_request).where(los_change_request.c.change_request_id == change_request_id)
+                         .values(sanction_id=sanction_id))  # fmt: skip
     return sanction_id
 
 
