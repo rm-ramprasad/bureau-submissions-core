@@ -18,6 +18,7 @@ from canonical.customer_page import load_layout
 from canonical.master.apply import ref_key
 from canonical.master.tables import (
     HOLDER_LISTS,
+    LOS_LISTS,
     SANCTION_LISTS,
     dm_change_log,
     dm_sanction,
@@ -137,7 +138,9 @@ def customer_detail(sanction_id: int):
         holder_lists = {
             name: _rows(conn, table, sanction_id, "holder_seq", "seq") for name, table in HOLDER_LISTS.items()
         }
-        lists = {name: _rows(conn, table, sanction_id, "seq") for name, table in SANCTION_LISTS.items()}
+        lists = {
+            name: _rows(conn, table, sanction_id, "seq") for name, table in {**SANCTION_LISTS, **LOS_LISTS}.items()
+        }
         accounts = _rows(conn, dm_sanction_account, sanction_id, "account_number")
     loads = {sanction["first_load_id"], sanction["last_load_id"]} | {a["last_load_id"] for a in accounts}
     submission_type = KIND_TYPES.get(str(sanction["party_kind"]).upper())

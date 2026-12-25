@@ -249,3 +249,57 @@ def test_amounts_keep_their_decimals(eng):
     with eng.connect() as conn:
         assert conn.execute(select(dm_sanction_guarantor.c.full_name)).scalar() == "Ravi"  # untouched list
         assert conn.execute(select(dm_sanction_security.c.security_value)).scalar() == Decimal("1234.50")
+
+
+# ---------------------------------------------------------------------------------------------- ADR 0006 (migration 038)
+def test_terms_fees_and_los_only_fields_are_written_on_approval(eng):
+    from canonical.master.tables import dm_sanction_fee, dm_sanction_terms
+
+    rid = propose(eng, T, "SR/1", "CHANGE", {
+        "sanction": {"authorised_signatory_name": "Anil Kumar"},
+        "lists": {
+            "dm_sanction_terms": [{"seq": 1, "sanction_date": "2026-12-20", "sanctioned_amount": "2500000",
+                                   "interest_rate": "14.5", "tenor_months": "36"}],
+            "dm_sanction_fee": [{"seq": 1, "fee_code": "PROCESSING", "fee_percent": "1", "gst_extra": "yes",
+                                 "include_in_apr": True}],
+            "dm_sanction_guarantor": [{"seq": 1, "related_key": "GS-SR/1-2", "full_name": "Ravi", "pan": "ABCPR1234F",
+                                       "relative_type": "S/O", "relative_name": "Mohan", "guarantee_amount": "1000000"}],
+        },
+    }, MAKER, now=NOW)  # fmt: skip
+    approve(eng, rid, CHECKER, now=NOW)
+    assert _sanction(eng)["authorised_signatory_name"] == "Anil Kumar"
+    with eng.connect() as conn:
+        terms = conn.execute(select(dm_sanction_terms)).mappings().one()
+        fee = conn.execute(select(dm_sanction_fee)).mappings().one()
+        guarantor = conn.execute(select(dm_sanction_guarantor)).mappings().one()
+    assert (terms["sanction_date"], terms["sanctioned_amount"], terms["tenor_months"]) == (
+        date(2026, 12, 20),
+        Decimal("2500000.00"),
+        36,
+    )
+    assert fee["gst_extra"] is True and fee["include_in_apr"] is True and fee["fee_percent"] == Decimal("1")
+    assert (guarantor["relative_name"], guarantor["guarantee_amount"]) == ("Mohan", Decimal("1000000.00"))
+
+
+def test_a_tick_must_be_yes_or_no(eng):
+    with pytest.raises(ChangeError, match="not a valid value"):
+        propose(eng, T, "SR/1", "CHANGE", {"lists": {"dm_sanction_fee": [{"seq": 1, "gst_extra": "maybe"}]}}, MAKER)
+
+
+def test_an_upload_never_writes_los_only_fields():
+    from canonical.master.apply import LOS_ONLY, PERSON_FIELDS, SANCTION_LIST_FIELDS
+
+    assert not LOS_ONLY["dm_sanction"] & set(PERSON_FIELDS)
+    assert not LOS_ONLY["dm_sanction_guarantor"] & set(SANCTION_LIST_FIELDS["guarantors"])
+    assert "document_description" not in SANCTION_LIST_FIELDS["securities"]
+    assert "location" not in SANCTION_LIST_FIELDS["nesl_securities"]
+
+
+def test_an_upload_keeps_its_hands_off_a_sanction_kept_by_the_los(eng):
+    rid = propose(eng, T, "SR/1", "CHANGE", {"sanction": {"authorised_signatory_name": "Anil"}}, MAKER, now=NOW)
+    approve(eng, rid, CHECKER, now=NOW)
+    res = apply_upload(eng, T, 2, [_acme(full_name="Acme From Excel"), _acme("SR/9")], [], now=NOW)
+    assert _sanction(eng)["full_name"] == "Acme Traders" and _sanction(eng)["authorised_signatory_name"] == "Anil"
+    kept = [i for i in res.items if i["code"] == "KEPT_BY_LOS"]
+    assert [i["sanction_reference_number"] for i in kept] == ["SR/1"] and "Sanctions page" in kept[0]["message"]
+    assert _sanction(eng, "SR9") is not None  # the rest of the upload is saved

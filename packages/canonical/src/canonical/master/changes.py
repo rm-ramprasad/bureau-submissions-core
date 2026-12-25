@@ -23,17 +23,31 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Column, Connection, Date, DateTime, Engine, Integer, Numeric, delete, insert, select, update
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Connection,
+    Date,
+    DateTime,
+    Engine,
+    Integer,
+    Numeric,
+    delete,
+    insert,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 
 from canonical.db import utcnow
-from canonical.master.apply import HOLDER_FIELDS, HOLDER_LIST_FIELDS, PERSON_FIELDS, SANCTION_LIST_FIELDS, ref_key
+from canonical.master.apply import _fields, ref_key
 from canonical.master.tables import (
     CHANGE_CANCEL,
     CHANGE_EDIT,
     CHANGE_KINDS,
     CHANGE_NEW,
     HOLDER_LISTS,
+    LOS_LISTS,
     REQUEST_APPROVED,
     REQUEST_PENDING,
     REQUEST_REJECTED,
@@ -51,14 +65,17 @@ LOS_LOAD_ID = 0  # load_id / first_load_id / last_load_id of rows the LOS writes
 LOG_VALUE_LENGTH = 1000
 PARTY_KINDS = ("INDIVIDUAL", "ENTITY")
 
+# The fields the LOS may write: every data field, including those only the LOS keeps (ADR 0006)
+PERSON_FIELDS = _fields(dm_sanction, "sanction_id", "tenant_id", "sanction_reference_number", "party_kind", los=True)
 # list table -> the fields a row may have (its key columns first)
 LISTS: dict[str, tuple[str, ...]] = {
-    dm_sanction_holder.name: ("holder_seq", "role", "party_kind", *HOLDER_FIELDS),
-    **{t.name: ("holder_seq", "seq", *HOLDER_LIST_FIELDS[n]) for n, t in HOLDER_LISTS.items()},
-    **{t.name: ("seq", *SANCTION_LIST_FIELDS[n]) for n, t in SANCTION_LISTS.items()},
-}
-LIST_TABLES = {dm_sanction_holder.name: dm_sanction_holder} | {t.name: t for t in
-                                                                  (*HOLDER_LISTS.values(), *SANCTION_LISTS.values())}  # fmt: skip
+    dm_sanction_holder.name: ("holder_seq", "role", "party_kind",
+                              *_fields(dm_sanction_holder, "sanction_id", "role", "party_kind", los=True)),
+    **{t.name: ("holder_seq", "seq", *_fields(t, "sanction_id", los=True)) for t in HOLDER_LISTS.values()},
+    **{t.name: ("seq", *_fields(t, "sanction_id", los=True)) for t in (*SANCTION_LISTS.values(), *LOS_LISTS.values())},
+}  # fmt: skip
+LIST_TABLES = {dm_sanction_holder.name: dm_sanction_holder} | {
+    t.name: t for t in (*HOLDER_LISTS.values(), *SANCTION_LISTS.values(), *LOS_LISTS.values())}  # fmt: skip
 
 
 class ChangeError(ValueError):
@@ -84,6 +101,20 @@ def _typed(column: Column[Any], value: Any) -> Any:
         return None
     kind = column.type
     try:
+        if isinstance(kind, Boolean):  # a tick: yes / no (as typed on the page)
+            if isinstance(value, bool):
+                return value
+            flag = {
+                "yes": True,
+                "y": True,
+                "true": True,
+                "1": True,
+                "no": False,
+                "n": False,
+                "false": False,
+                "0": False,
+            }
+            return flag[str(value).strip().lower()]
         if isinstance(kind, DateTime):
             return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
         if isinstance(kind, Date):
@@ -92,7 +123,7 @@ def _typed(column: Column[Any], value: Any) -> Any:
             return Decimal(str(value))
         if isinstance(kind, Integer):
             return int(value)
-    except (ValueError, ArithmeticError) as exc:
+    except (ValueError, ArithmeticError, KeyError) as exc:
         raise ChangeError(f"{column.table.name}.{column.name}: {value!r} is not a valid value") from exc
     text = str(value).strip()
     length = getattr(kind, "length", None)
@@ -343,7 +374,7 @@ def list_requests(engine: Engine, tenant_id: str, *, state: str | None = None, m
 
 def editable_fields() -> dict[str, Any]:
     """What a change may name: the borrower's fields and, per list, its fields (key columns first)."""
-    names = {t.name: n for n, t in (*HOLDER_LISTS.items(), *SANCTION_LISTS.items())} | {
+    names = {t.name: n for n, t in (*HOLDER_LISTS.items(), *SANCTION_LISTS.items(), *LOS_LISTS.items())} | {
         dm_sanction_holder.name: "holders"
     }
     return {

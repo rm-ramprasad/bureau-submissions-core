@@ -16,7 +16,10 @@ def test_each_type_layout_loads_with_checked_headers(submission_type):
 
 def test_commercial_tabs_follow_the_workbook_sheets():
     layout = load_layout("COMMERCIAL")
-    assert [t.sheet for t in layout.tabs] == ["Sanction", "BS", "AS", "RS", "GS", "SS", "CD", "NeSL_Security"]
+    assert [t.sheet for t in layout.tabs] == ["Sanction", "BS", "AS", "RS", "GS", "SS", "CD", "NeSL_Security", ""]
+    los = layout.tabs[-1]  # ADR 0006: the LOS fields, no workbook sheet, labels only
+    assert los.title == "Terms & documents (LOS)" and not any(f.from_sheet for f in los.fields)
+    assert [t.list for t in los.tables] == ["terms", "fees", "conditions", "existing_facilities"]
     assert "Loan accounts" not in [t.title for t in layout.tabs]  # owner 2026-12-06: not shown
 
 
@@ -29,6 +32,7 @@ def test_a_type_without_a_layout_gets_none():
     [
         ({"title": "X", "sheet": "BS", "fields": {"full_name": "Borrower Name Typo"}}, "not a header"),
         ({"title": "X", "sheet": "Nope"}, "not a sheet"),
+        ({"title": "X", "sheet": "", "fields": {"full_name": "Borrower Name"}}, "not a header"),  # no sheet: labels
         ({"title": "X", "sheet": "BS", "fields": {"no_field": "PAN"}}, "not a field of dm_sanction"),
         ({"title": "X", "sheet": "BS", "tables": [{"list": "phones", "title": "P", "columns": {"x": "PAN"}}]},
          "has no fields"),

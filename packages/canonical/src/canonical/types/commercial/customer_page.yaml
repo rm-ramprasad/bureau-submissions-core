@@ -154,6 +154,14 @@ tabs:
       telephone: Telephone Number(s)
       fax_area_code: Fax Area Code
       fax: Fax Number(s)
+      email: {label: Email (LOS)}
+      relative_type: {label: S/o / D/o / W/o / C/o (LOS)}
+      relative_name: {label: Relative's name (LOS)}
+      designation: {label: Designation (LOS)}
+      legal_constitution: {label: Constitution (LOS), code_list: legal_constitution}
+      relationship_to_borrower: {label: Relationship with the borrower (LOS)}
+      guarantee_amount: {label: Guarantee amount (LOS; empty = full loan)}
+      board_resolution_date: {label: Board resolution date (LOS)}
 - title: Security (SS)
   sheet: SS
   tables:
@@ -165,6 +173,7 @@ tabs:
       security_type: {header: Type of Security (Name), code_list: security_type}
       security_classification: {header: Security Classification (Name), code_list: security_classification}
       valuation_date: Date of Valuation
+      document_description: {label: Description in the documents (LOS)}
 - title: Cheque dishonour (CD)
   sheet: CD
   tables:
@@ -195,3 +204,61 @@ tabs:
       roc_charge_id: ROC Charge ID
       cersai_id: CERSAI Security Interest ID
       remarks: Part-B Remarks
+      location: {label: Location of the asset (LOS)}
+# LOS (ADR 0006, owner 2026-12-25): the fields the sanction documents need, entered in the app (no workbook sheet)
+- title: Terms & documents (LOS)
+  sheet: ''
+  fields:
+    contact_person_designation: {label: Kind attention - designation}
+    authorised_signatory_name: {label: Borrower's authorised signatory - name}
+    authorised_signatory_designation: {label: Borrower's authorised signatory - designation}
+  tables:
+  - list: terms
+    title: Terms as sanctioned
+    columns:
+      sanction_date: {label: Sanction date}
+      loan_type: {label: Loan type}
+      facility_name: {label: Nature of facility}
+      loan_purpose: {label: Purpose}
+      sanctioned_amount: {label: Sanctioned amount (Rs)}
+      interest_rate: {label: Interest rate (% a year)}
+      interest_type: {label: Interest type (fixed / floating)}
+      tenor_months: {label: Tenor (months)}
+      emi_count: {label: Number of EMIs}
+      emi_amount: {label: EMI amount (Rs)}
+      repayment_terms: {label: Repayment terms}
+      repayment_commencement: {label: Repayment starts}
+      disbursal_schedule: {label: Disbursal schedule}
+      prepayment_charges: {label: Prepayment charges}
+      delayed_payment_charges: {label: Delayed payment charges}
+      travel_visit_charges: {label: Travel / visit charges}
+      overdue_interest: {label: Overdue interest}
+      place_of_execution: {label: Place of execution}
+      jurisdiction: {label: Jurisdiction (court city)}
+      agreement_date: {label: Agreement date}
+      execution_date: {label: Execution date}
+  - list: fees
+    title: Fees and charges
+    columns:
+      fee_code: {label: Fee}
+      amount: {label: Amount (Rs)}
+      fee_percent: {label: Percent}
+      basis: {label: Basis (of loan / of limit)}
+      frequency: {label: One-time / recurring}
+      payable_to: {label: Payable to}
+      gst_extra: {label: Plus GST}
+      include_in_apr: {label: In the APR}
+  - list: conditions
+    title: Conditions
+    columns:
+      kind: {label: Kind (specific / precedent / subsequent / covenant)}
+      condition_text: {label: Condition}
+      due_date: {label: Due date}
+      status: {label: Status (open / met / waived)}
+  - list: existing_facilities
+    title: Existing facilities
+    columns:
+      facility_name: {label: Facility}
+      limit_amount: {label: Limit (Rs)}
+      outstanding_amount: {label: Outstanding (Rs)}
+      as_of_date: {label: As of}

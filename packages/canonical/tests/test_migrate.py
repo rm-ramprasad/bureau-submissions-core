@@ -52,6 +52,7 @@ MIGRATIONS = [
     "035_sanction_status_and_change_requests",
     "036_change_log_request",
     "037_los_user_role",
+    "038_los_sanction_details",
 ]
 
 

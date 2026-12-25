@@ -1,6 +1,6 @@
 # 6. LOS data model (fields from the sanction documents)
 
-Date: 2026-12-23 · Status: proposed · Decisions by the owner on 2026-12-23 marked **(owner)**
+Date: 2026-12-23 · Status: accepted (migration 038, 2026-12-25) · Decisions by the owner on 2026-12-23 marked **(owner)**
 
 ## Context
 
@@ -41,7 +41,7 @@ The templates are client documents and are not committed. Each placeholder was m
 
 | Column | Type | Used in | Note |
 |---|---|---|---|
-| `sanction_id`, `sanction_ref_key` | key | | PK, FK `dm_sanction` |
+| `sanction_id`, `seq` | key | | PK (one row: seq 1, so the write service treats it like the other lists), FK `dm_sanction`; `sanction_ref_key`, `load_id` as every list |
 | (repayment frequency) | | LA | EXISTS `dm_sanction.payment_frequency` (migration 028); not repeated here |
 | `sanction_date` | DATE | SL, DH, LA | |
 | `loan_type` | ref code | SL, LA | e.g. Unsecured Business Loan |
@@ -64,7 +64,6 @@ The templates are client documents and are not committed. Each placeholder was m
 | `jurisdiction` | NVARCHAR(100) | DH, CG | Court city |
 | `agreement_date` | DATE | LA, CG, DH | |
 | `execution_date` | DATE | all | Separate from `agreement_date`; they can differ **(owner)** |
-| `row_version` | ROWVERSION | | ADR 0005 point 12 |
 
 ### `dm_sanction_fee`: one row per fee (NEW TABLE)
 
@@ -73,7 +72,7 @@ The templates are client documents and are not committed. Each placeholder was m
 | `sanction_id`, `seq` | key | |
 | `fee_code` | ref code | processing, insurance, valuation, legal verification, CERSAI, credit bureau, account monitoring, documentation / client visit, stamp duty |
 | `amount` | DECIMAL(18,2) NULL | |
-| `percent` | DECIMAL(7,4) NULL | |
+| `fee_percent` | DECIMAL(9,4) NULL | (`percent` is a reserved word in SQL Server) |
 | `basis` | ref code | of loan amount / of limit |
 | `frequency` | ref code | one-time / recurring |
 | `payable_to` | ref code | lender / third party |
@@ -87,14 +86,14 @@ The templates are client documents and are not committed. Each placeholder was m
 
 ### `dm_sanction_condition`: rows (NEW TABLE)
 
-`sanction_id`, `seq`, `kind` (specific / precedent / subsequent / covenant), `text` NVARCHAR(2000), `due_date` DATE,
+`sanction_id`, `seq`, `kind` (specific / precedent / subsequent / covenant), `condition_text` NVARCHAR(2000), `due_date` DATE,
 `status` (open / met / waived). Feeds "Specific Condition" (SL) and conditions precedent (LA).
 
 ### Security: existing tables plus 2 columns
 
 | Field | Used in | Status |
 |---|---|---|
-| Primary / collateral security description | SL, LA, DH | NEW COL `dm_sanction_security.description` NVARCHAR(2000). Primary vs collateral is the existing `security_classification` |
+| Primary / collateral security description | SL, LA, DH | NEW COL `dm_sanction_security.document_description` NVARCHAR(2000) (not `description`: that name is the bureau security description, so the bureau files would pick it up). Primary vs collateral is the existing `security_classification` |
 | Security value | | EXISTS `security_value` |
 | Hypothecated assets (schedule to the deed), one row per asset **(owner)** | DH | EXISTS `dm_sanction_nesl_security` (migration 030): already one row per asset with `asset_type`, `asset_id` (serial / registration no.), `description`, `security_value`, `charge_type`, `cersai_id`. NEW COL `location` NVARCHAR(200). The name says NeSL, but it becomes the sanction's asset list for every type; a rename is not allowed (ADR 0005), so a view `vw_sanction_security_asset` gives it a neutral name |
 
@@ -150,6 +149,16 @@ value used is stored with the generated document.
   account); LMS wins for those in Submissions (ADR 0005 point 16).
 - Nothing dropped, renamed or narrowed: Submissions is unaffected (ADR 0005 rules).
 - Migration numbers are given when the PRs are written (ADR 0005 foundation first, from 035).
+
+## Who writes these fields (migration 038, owner 2026-12-25)
+
+- The new tables and the 13 new columns are kept by the LOS only. An upload never writes them
+  (`canonical.master.apply.LOS_ONLY`), and Submissions does not read them: the bureau files do not change.
+- A sanction created or changed in the LOS is **kept by the LOS**: an upload holds it back (`KEPT_BY_LOS`, with the
+  message to change it on its Sanctions page), so a workbook can never overwrite what the LOS holds. Excel stays the
+  one-time history load (ADR 0005).
+- Code lists (loan type, facility, fee, …) are free text for now; they become dropdowns when the client's lists are
+  agreed.
 
 ## Open
 
