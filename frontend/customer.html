@@ -47,7 +47,9 @@
     </div>
     <div class="panel sticky" x-show="editing">
       <div class="panel-body row">
-        <span><b>Changing this sanction.</b> <span x-text="`${changedCount()} part(s) changed.`"></span>
+        <span><b>Changing this sanction.</b>
+          <span x-show="!changedCount()">Edit a field or a row in any tab below; then send it for approval.</span>
+          <span x-show="changedCount()" x-text="`${changedCount()} part(s) changed.`"></span>
           Nothing is saved until a credit checker approves it.</span>
         <button @click="propose('CHANGE')" :disabled="sending || !changedCount()">Send for approval</button>
         <button class="secondary" @click="stopEdit()" :disabled="sending">Discard</button>

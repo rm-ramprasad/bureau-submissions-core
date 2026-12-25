@@ -61,6 +61,7 @@ def test_maker_proposes_and_checker_approves(setup, engine):
 
     queue = checker.get("/los/changes", state="PENDING")[1]["requests"]
     assert [r["change_request_id"] for r in queue] == [rid] and "changes" not in queue[0]
+    assert queue[0]["sanction_reference_number"] == "SR/1"
     detail = checker.get(f"/los/changes/{rid}")[1]
     assert detail["changes"]["sanction"]["full_name"] == {"old": "Acme Traders", "new": "Acme Traders Pvt"}
 
