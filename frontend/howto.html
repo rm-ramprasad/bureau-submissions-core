@@ -94,6 +94,31 @@
     </ol>
   </div>
 
+  <div class="panel" x-show="$store.app.modules?.includes('LOS')">
+    <h2>Make sanction documents <span class="muted">(credit team; templates by an administrator)</span></h2>
+    <ol class="flow">
+      <li><div class="flow-step"><span class="flow-no">1</span><strong>Templates</strong>
+        <span>An <b>administrator</b> uploads each Word template once on <a href="admin.html">Admin settings</a>,
+          Document templates, with a name such as Sanction Letter.</span>
+        <details><summary>More detail</summary><ul>
+          <li>Placeholders are written in Word as <span class="mono">{{ borrower_name }}</span>; the panel lists them
+            all. An upload with an unknown or broken placeholder is refused, and the message names it.</li>
+          <li>Uploading the same name again saves a new version, used from then on. Older versions are kept.</li>
+          <li><b>Stop using</b> takes a template out of the list; documents already made stay.</li></ul></details></div></li>
+      <li><div class="flow-step"><span class="flow-no">2</span><strong>Make</strong>
+        <span>A <b>credit maker or checker</b> opens an approved sanction on <a href="customers.html">Sanctions</a>,
+          the <b>Documents</b> tab, picks a template and clicks <b>Make document</b>. The Word file downloads.</span>
+        <details><summary>More detail</summary><ul>
+          <li>The document is filled from the sanction as approved now. Correct the sanction first (Change, then
+            approval), then make the document again.</li>
+          <li>For a guarantee made per guarantor, choose the guarantor too.</li>
+          <li>Open the file in Word to check it, and save it as PDF there if a PDF is needed.</li></ul></details></div></li>
+      <li><div class="flow-step"><span class="flow-no">3</span><strong>Kept</strong>
+        <span>Every document made is listed on the Documents tab with who made it, when and from which template
+          version, and can be downloaded again exactly as it was made.</span></div></li>
+    </ol>
+  </div>
+
   <!-- ===================== the request (details folded) -->
   <div class="panel">
     <h2>Submit to the bureaus</h2>
