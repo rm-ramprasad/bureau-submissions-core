@@ -16,7 +16,11 @@ T = "nbfc_001"
 
 
 def _sanction(ref: str, kind: str = "ENTITY") -> SanctionIn:
-    return SanctionIn(ref, PersonIn(kind, {"full_name": "Acme Traders"}, addresses=[{"address_line_1": "1 Main Rd"}]))
+    return SanctionIn(ref, PersonIn(kind, {"full_name": "Acme Traders", "legal_constitution": "HUF"},
+                                    addresses=[ADDRESS]))  # fmt: skip
+
+
+ADDRESS = {"address_line_1": "1 Main Rd", "state_code": "TAMIL_NADU", "pin_code": "600001"}
 
 
 def _id(engine, key):
@@ -153,8 +157,9 @@ def test_a_maker_creates_a_sanction_and_a_checker_approves_it(setup, engine):
     assert status == 200 and form["editable"] and form["submission_type"] == "COMMERCIAL"
     assert form["layout"]["tabs"][-1]["title"] == "Terms & documents (LOS)"
 
-    new = {"sanction": {"full_name": "Zenith Foods Pvt Ltd", "sanction_reference_number": "ignored"},
-           "lists": {"dm_sanction_address": [{"holder_seq": 0, "seq": 1, "address_line_1": "2 Park St"}],
+    new = {"sanction": {"full_name": "Zenith Foods Pvt Ltd", "sanction_reference_number": "ignored",
+                        "legal_constitution": "HUF"},
+           "lists": {"dm_sanction_address": [{"holder_seq": 0, "seq": 1, **ADDRESS, "address_line_1": "2 Park St"}],
                      "dm_sanction_terms": [{"seq": 1, "sanctioned_amount": "1500000"}]}}  # fmt: skip
     status, out = maker.post("/los/changes", kind="NEW", sanction_reference_number="ZF/2026/01", changes=new)
     assert status == 201 and "ZF/2026/01" in out["message"]
@@ -184,3 +189,52 @@ def test_a_new_sanction_needs_a_reference_a_name_and_a_free_number(setup):
     assert status == 400 and "saved already" in err["error"]
     assert maker.post("/los/changes", kind="NEW", sanction_reference_number="N/1", changes=["x"])[0] == 400
     assert make_api().as_user("asha").get("/los/new-sanction")[1]["editable"] is False  # no maker role
+
+
+def test_the_upload_checks_run_on_an_entered_sanction(setup, engine):
+    """L2-3 (#215): the same rules as an upload; errors stop sending and approval, warnings are shown only."""
+    make_api, sid = setup
+    maker, checker = make_api().as_user("priya"), make_api().as_user("ravi")
+    bad = {"sanction": {"full_name": "Delta Ltd", "legal_constitution": "NOT_A_CODE"},
+           "lists": {"dm_sanction_address": [{"holder_seq": 0, "seq": 1, "address_line_1": "3 Hill Rd",
+                                              "state_code": "TAMIL_NADU", "pin_code": "60001"}],
+                     "dm_sanction_identifier": [{"holder_seq": 0, "seq": 1, "id_type": "PAN", "id_number": "ABC"}]}}  # fmt: skip
+    status, out = maker.post("/los/check", sanction_reference_number="DL/1", changes=bad)
+    assert status == 200 and out["errors"] == 2 and out["warnings"] == 3
+    codes = {i["code"]: i for i in out["issues"]}
+    assert set(codes) == {"DQ.BS_CONSTITUTION_LABEL", "DQ.AS_PIN_FORMAT", "DQ.BS_PAN_FORMAT", "DQ.SANCTION_REQUIRED"}
+    assert codes["DQ.AS_PIN_FORMAT"]["row"] == 1 and codes["DQ.AS_PIN_FORMAT"]["severity"] == "ERROR"
+    assert codes["DQ.BS_PAN_FORMAT"]["severity"] == "WARN" and codes["DQ.BS_PAN_FORMAT"]["row"] is None
+    assert out["issues"][0]["severity"] == "ERROR"  # errors first
+
+    status, err = maker.post("/los/changes", kind="NEW", sanction_reference_number="DL/1", changes=bad)
+    assert status == 400 and "2 problem(s)" in err["error"] and "Pin Code" in err["error"]
+
+    # a change is checked on the sanction as it would be: the saved values with the change on top
+    status, out = maker.post("/los/check", sanction_id=sid, changes={"sanction": {"legal_constitution": None}})
+    assert [i["code"] for i in out["issues"] if i["severity"] == "ERROR"] == ["DQ.BS_REQUIRED"]
+    assert maker.post("/los/check", sanction_id=sid, changes={"sanction": {"full_name": "Acme"}})[1]["errors"] == 0
+    assert maker.post("/los/changes", sanction_id=sid, changes={"sanction": {"legal_constitution": None}})[0] == 400
+
+    # warnings only: it is sent; and checked again at approval, on the data as it is then
+    ok = {"sanction": {"full_name": "Delta Ltd", "legal_constitution": "HUF"},
+          "lists": {"dm_sanction_address": [{"holder_seq": 0, "seq": 1, **ADDRESS}],
+                    "dm_sanction_identifier": [{"holder_seq": 0, "seq": 1, "id_type": "PAN", "id_number": "ABC"}]}}  # fmt: skip
+    status, out = maker.post("/los/changes", kind="NEW", sanction_reference_number="DL/1", changes=ok)
+    assert status == 201
+    rid = out["change_request_id"]
+    with engine.begin() as conn:  # the code list changed meanwhile
+        from canonical.schema import ref_code_translation as t
+
+        conn.execute(update(t).where(t.c.code_list == "legal_constitution", t.c.code == "HUF").values(is_active=False))
+    status, err = checker.post(f"/los/changes/{rid}/approve")
+    assert status == 400 and "send it back" in err["error"] and "Constitution" in err["error"]
+
+
+def test_a_cancellation_is_not_checked(setup, engine):
+    make_api, sid = setup
+    maker, checker = make_api().as_user("priya"), make_api().as_user("ravi")
+    with engine.begin() as conn:  # saved data that no longer passes (an old upload)
+        conn.execute(update(dm_sanction).where(dm_sanction.c.sanction_id == sid).values(legal_constitution=None))
+    rid = maker.post("/los/changes", sanction_id=sid, kind="CANCEL")[1]["change_request_id"]
+    assert checker.post(f"/los/changes/{rid}/approve")[0] == 200

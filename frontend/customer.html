@@ -62,6 +62,15 @@
         <button @click="propose(creating ? 'NEW' : 'CHANGE')" :disabled="sending || !changedCount()">Send for approval</button>
         <button class="secondary" @click="stopEdit()" :disabled="sending">Discard</button>
       </div>
+      <div class="panel-body" x-show="issues && issues.issues.length">
+        <b x-text="issues?.errors ? `${issues.errors} problem(s) to fix before sending` : 'Warnings (it can still be sent)'"></b>
+        <span class="muted">The same checks as an upload; the tab name is the upload sheet.</span>
+        <ul class="issue-list">
+          <template x-for="i in (issues?.issues || [])" :key="i.code + i.sheet + i.row + i.field">
+            <li :class="i.severity === 'ERROR' ? 'error' : 'warn-text'" x-text="i.message"></li>
+          </template>
+        </ul>
+      </div>
     </div>
 
     <div class="segmented" style="margin-bottom: 16px; flex-wrap: wrap">

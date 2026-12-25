@@ -56,6 +56,8 @@ document.addEventListener("alpine:init", () => {
     editing: false,
     draft: null,      // the maker's edits: { sanction: {...}, lists: { name: [rows] } }
     sending: false,
+    issues: null,     // L2-3: the upload's checks on the draft ({issues, errors, warnings}); null = not run yet
+    issuesFor: "",    // the draft they were run on: a warning-only result lets the same draft be sent
 
     creating: !!F.param("new"),   // L2-2: a new sanction (customer.html?new=1)
 
@@ -97,7 +99,7 @@ document.addEventListener("alpine:init", () => {
     },
     stopEdit() {
       if (this.creating) { location.href = "customers.html"; return; }
-      this.editing = false; this.draft = null;
+      this.editing = false; this.draft = null; this.issues = null;
     },
     editRows(tb) {
       const rows = this.draft.lists[tb.list] || [];
@@ -139,6 +141,19 @@ document.addEventListener("alpine:init", () => {
       const c = this.changes();
       return Object.keys(c.sanction).length + Object.keys(c.lists).length;
     },
+    // L2-3: run the upload's checks first. Errors stop sending; warnings are shown, and a second click sends.
+    async checked(body) {
+      const key = JSON.stringify(body);
+      if (this.issues && this.issuesFor === key && !this.issues.errors) return true;
+      this.sending = true;
+      try {
+        this.issues = await Api.post("/los/check", body);
+        this.issuesFor = key;
+      } catch (e) { App.error(e); return false; } finally { this.sending = false; }
+      if (this.issues.errors) { App.flash(`${this.issues.errors} problem(s) to fix before sending: see the list above the tabs.`, "error"); return false; }
+      if (this.issues.warnings) { App.flash(`${this.issues.warnings} warning(s): see the list. Click Send for approval again to send anyway.`, "warn"); return false; }
+      return true;
+    },
     async propose(kind) {
       const body = { sanction_id: Number(F.param("id")), kind };
       if (kind === "CHANGE") body.changes = this.changes();
@@ -146,7 +161,8 @@ document.addEventListener("alpine:init", () => {
         Object.assign(body, { sanction_id: null, changes: this.changes(),
                               sanction_reference_number: (this.draft.sanction.sanction_reference_number || "").trim() });
       }
-      else if (!confirm("Send a cancellation of this sanction for approval? Once approved, it is no longer reported.")) return;
+      if (kind !== "CANCEL" && !(await this.checked(body))) return;
+      if (kind === "CANCEL" && !confirm("Send a cancellation of this sanction for approval? Once approved, it is no longer reported.")) return;
       this.sending = true;
       try {
         const out = await Api.post("/los/changes", body);
