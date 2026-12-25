@@ -71,6 +71,29 @@
     </ol>
   </div>
 
+  <div class="panel" x-data x-cloak x-show="($store.app.user?.modules || []).includes('LOS')">
+    <h2>Create a sanction <span class="muted">(credit team: maker and checker)</span></h2>
+    <ol class="flow">
+      <li><div class="flow-step"><span class="flow-no">1</span><strong>Enter</strong>
+        <span>A <b>credit maker</b> clicks <b>New sanction</b> on <a href="customers.html">Sanctions</a>, types the
+          sanction reference number, fills in the tabs (borrower, addresses, guarantors, security, Terms &amp;
+          documents), then <b>Send for approval</b>.</span>
+        <details><summary>More detail</summary><ul>
+          <li>Commercial sanctions only for now. A reference number already saved is refused, also when it differs
+            only in punctuation (E032/2025-26 and E032-2025-26 are the same).</li>
+          <li>The same checks as an upload run before it is sent, and again at approval.</li>
+          <li>Nothing is saved until it is approved; it then shows on Sanctions like any other.</li></ul></details></div></li>
+      <li><div class="flow-step"><span class="flow-no">2</span><strong>Approve</strong>
+        <span>A <b>credit checker</b> approves it on <a href="approvals.html">Approvals</a>, as for a change.</span></div></li>
+      <li><div class="flow-step"><span class="flow-no">3</span><strong>Disbursal</strong>
+        <span>Until the loan system (LMS) has a loan account for it, the sanction is on
+          <a href="not-disbursed.html">Not disbursed</a>. It reaches the bureau file with the first request after the
+          LMS has the account; nothing else needs doing.</span>
+        <details><summary>More detail</summary><ul>
+          <li>Not going ahead? Open it and <b>Cancel sanction</b>; once approved it is never reported.</li></ul></details></div></li>
+    </ol>
+  </div>
+
   <!-- ===================== the request (details folded) -->
   <div class="panel">
     <h2>Submit to the bureaus</h2>
