@@ -28,14 +28,18 @@ def put(conn, table, rows):
 
 
 def test_amounts_in_figures_lakhs_and_words():
-    assert doc.indian(1500000) == "15,00,000.00" and doc.indian("123.456") == "123.46" and doc.indian(None) == ""
-    assert doc.indian(Decimal("125000000")) == "12,50,00,000.00" and doc.indian(-999) == "-999.00"
+    assert doc.indian(1500000) == "15,00,000" and doc.indian("123.456") == "123.46" and doc.indian(None) == ""
+    assert doc.indian(Decimal("125000000")) == "12,50,00,000" and doc.indian(-999) == "-999"
     assert doc.lakhs(1500000) == "15.00" and doc.lakhs(None) == ""
-    assert doc.amount_words(1500000) == "Rupees Fifteen Lakh Only"
-    assert doc.amount_words(Decimal("15000000.50")) == "Rupees One Crore Fifty Lakh and Paise Fifty Only"
-    assert doc.amount_words(1234567) == "Rupees Twelve Lakh Thirty Four Thousand Five Hundred Sixty Seven Only"
+    assert doc.amount_words(1500000) == "Fifteen Lakh Only"
+    assert doc.amount_words(Decimal("15000000.50")) == "One Crore Fifty Lakh and Paise Fifty Only"
+    assert doc.amount_words(1234567) == "Twelve Lakh Thirty Four Thousand Five Hundred Sixty Seven Only"
     assert doc.number_words(0) == "Zero" and doc.amount_words("") == ""
     assert doc.number_words(1_00_00_00_000) == "One Hundred Crore"
+
+
+def test_labels_keep_acronyms():
+    assert doc._title("PRIVATE LIMITED") == "Private Limited" and doc._title("LLP") == "LLP"
 
 
 def test_dates_and_age():
@@ -80,20 +84,26 @@ def test_the_data_of_a_sanction(engine):
                                                           "asset_id": "SN-42", "location": "Hosur"}])  # fmt: skip
     with engine.connect() as conn:
         d = doc.document_data(conn, sid, today=date(2026, 12, 25))
-    assert set(d) == {p.name for p in doc.PLACEHOLDERS} | set(doc.LISTS)  # every placeholder, nothing else
+    assert set(d) == {p.name for p in doc.PLACEHOLDERS} | set(doc.LISTS) | set(doc.OBJECTS)  # all, nothing else
+    assert set(d["guarantor"]) == {p.name for p in doc.GUARANTOR} and d["guarantor"]["name"] == "R Kumar"
+    assert d["fee_processing"] == "Rs. 20,000 (2.00%)" and d["fee_cersai"] == "Rs. 500 plus GST"
+    assert d["fee_valuation"] == "NA" and d["corporate_guarantors"] == "Kumar Holdings"
+    assert (d["primary_security"], d["collateral_security"], d["hypothecated_assets"]) == ("Stock", "Land", "CNC lathe")
+    with engine.connect() as conn:
+        assert doc.document_data(conn, sid, guarantor_number=2)["guarantor"]["name"] == "Kumar Holdings"
     for name, items in doc.LISTS.items():
         assert all(set(row) == {p.name for p in items} for row in d[name]), name
     assert d["borrower_name"] == "Zen Ltd" and d["borrower_constitution"] == "Private Limited"
     assert d["registered_address"] == "1 Mount Rd, Chennai" and d["borrower_pan"] == "AAAAA9999A"
     assert d["business_address"] == "9 Works Rd, Hosur, Tamil Nadu, 635109"
-    assert d["sanctioned_amount"] == "10,00,000.00" and d["sanctioned_amount_words"] == "Rupees Ten Lakh Only"
+    assert d["sanctioned_amount"] == "10,00,000" and d["sanctioned_amount_words"] == "Ten Lakh Only"
     assert d["sanction_date"] == "20-12-2026" and d["repayment_frequency"] == "Monthly" and d["today"] == "25-12-2026"
-    assert d["total_fees"] == "20,500.00" and d["apr"] == str(doc.apr(1000000, Decimal(20000), 12, 88849, "MONTHLY"))
-    assert [f["gst"] for f in d["fees"]] == ["", "plus GST"] and d["fees"][0]["amount"] == "20,000.00"
+    assert d["total_fees"] == "20,500" and d["apr"] == str(doc.apr(1000000, Decimal(20000), 12, 88849, "MONTHLY"))
+    assert [f["gst"] for f in d["fees"]] == ["", "plus GST"] and d["fees"][0]["amount"] == "20,000"
     g1, g2 = d["guarantors"]
-    assert (g1["kind"], g1["age"], g1["guarantee_amount"]) == ("Personal", "56", "10,00,000.00")  # age at execution
+    assert (g1["kind"], g1["age"], g1["guarantee_amount"]) == ("Personal", "56", "10,00,000")  # age at execution
     assert g1["presently"] == "Presently Personal Guarantor of Zen Ltd"
-    assert (g2["kind"], g2["guarantee_amount_words"]) == ("Corporate", "Rupees Five Lakh Only")
+    assert (g2["kind"], g2["guarantee_amount_words"]) == ("Corporate", "Five Lakh Only")
     assert [s["description"] for s in d["primary_securities"]] == ["Stock"]
     assert [s["description"] for s in d["collateral_securities"]] == ["Land"]
     assert d["assets"] == [{"number": "1", "description": "CNC lathe", "type": "", "identification": "SN-42",

@@ -38,6 +38,19 @@ GST_RATE = Decimal("0.18")  # added to a fee marked gst_extra when it counts tow
 PERIODS_PER_YEAR = {"MONTHLY": 12, "QUARTERLY": 4, "HALF_YEARLY": 2, "YEARLY": 1, "WEEKLY": 52, "FORTNIGHTLY": 26,
                     "DAILY": 365}  # fmt: skip
 REGISTERED = "REGISTERED_OFFICE"
+# fee_<key>: the fee whose name holds one of the words (rarfincare's Key Fact Statement rows), until fee codes exist
+FEES = {
+    "processing": ("Processing", ("PROCESSING",)),
+    "insurance": ("Insurance", ("INSURANCE",)),
+    "valuation": ("Valuation", ("VALUATION",)),
+    "legal": ("Legal verification", ("LEGAL",)),
+    "cersai": ("CERSAI", ("CERSAI",)),
+    "credit_bureau": ("Credit bureau", ("BUREAU", "CIBIL")),
+    "account_monitoring": ("Account monitoring", ("MONITORING",)),
+    "travel": ("Travelling and client visit", ("TRAVEL",)),
+    "stamp_duty": ("Stamp duty", ("STAMP",)),
+}
+NOT_APPLICABLE = "NA"
 
 
 @dataclass(frozen=True)
@@ -66,9 +79,9 @@ PLACEHOLDERS = _p(
     ("loan_type", "Loan type"),
     ("facility_name", "Facility"),
     ("loan_purpose", "Purpose of the loan"),
-    ("sanctioned_amount", "Sanctioned amount in rupees (15,00,000.00)"),
+    ("sanctioned_amount", "Sanctioned amount in rupees (15,00,000)"),
     ("sanctioned_amount_lakhs", "Sanctioned amount in lakhs (15.00)"),
-    ("sanctioned_amount_words", "Sanctioned amount in words (Rupees Fifteen Lakh Only)"),
+    ("sanctioned_amount_words", "Sanctioned amount in words (Fifteen Lakh Only)"),
     ("interest_rate", "Interest rate, % a year"),
     ("interest_type", "Interest type"),
     ("tenor_months", "Tenor in months"),
@@ -89,31 +102,41 @@ PLACEHOLDERS = _p(
     ("agreement_date", "Loan agreement date"),
     ("execution_date", "Execution date"),
     ("total_fees", "Total of the fees in rupees"),
+    *((f"fee_{key}", f"{name} fee: amount (percent) plus GST, or NA") for key, (name, _) in FEES.items()),
+    ("primary_security", "Primary security: the descriptions, one after another"),
+    ("collateral_security", "Collateral security: the descriptions, one after another"),
+    ("hypothecated_assets", "Hypothecated assets: the descriptions, one after another"),
+    ("corporate_guarantors", "Corporate guarantors' names, one after another (NA when none)"),
     ("total_fees_words", "Total of the fees in words"),
     ("today", "Date the document is made"),
 )
 
+GUARANTOR = _p(
+    ("number", "1, 2, 3 ..."),
+    ("name", "Name"),
+    ("kind", "Personal or Corporate"),
+    ("presently", "Presently <Personal Guarantor> of <borrower>"),
+    ("address", "Address (one line)"),
+    ("pan", "PAN"),
+    ("cin", "CIN"),
+    ("phone", "Mobile or telephone"),
+    ("email", "Email"),
+    ("relative_type", "S/o, D/o, W/o or C/o"),
+    ("relative_name", "Relative's name"),
+    ("age", "Age in years at execution"),
+    ("designation", "Designation"),
+    ("constitution", "Legal constitution (corporate guarantor)"),
+    ("relationship", "Relationship with the borrower"),
+    ("guarantee_amount", "Guarantee amount (empty: the loan amount)"),
+    ("guarantee_amount_words", "Guarantee amount in words"),
+    ("board_resolution_date", "Board resolution date"),
+    ("fax", "Fax"),
+)
+# One guarantor, for a document made per guarantor (a guarantee deed): {{ guarantor.name }}. Chosen when the
+# document is made; the first guarantor otherwise.
+OBJECTS: dict[str, tuple[Placeholder, ...]] = {"guarantor": GUARANTOR}
 LISTS: dict[str, tuple[Placeholder, ...]] = {
-    "guarantors": _p(
-        ("number", "1, 2, 3 ..."),
-        ("name", "Name"),
-        ("kind", "Personal or Corporate"),
-        ("presently", "Presently <Personal Guarantor> of <borrower>"),
-        ("address", "Address (one line)"),
-        ("pan", "PAN"),
-        ("cin", "CIN"),
-        ("phone", "Mobile or telephone"),
-        ("email", "Email"),
-        ("relative_type", "S/o, D/o, W/o or C/o"),
-        ("relative_name", "Relative's name"),
-        ("age", "Age in years at execution"),
-        ("designation", "Designation"),
-        ("constitution", "Legal constitution (corporate guarantor)"),
-        ("relationship", "Relationship with the borrower"),
-        ("guarantee_amount", "Guarantee amount (empty: the loan amount)"),
-        ("guarantee_amount_words", "Guarantee amount in words"),
-        ("board_resolution_date", "Board resolution date"),
-    ),
+    "guarantors": GUARANTOR,
     "fees": _p(
         ("number", "1, 2, 3 ..."),
         ("name", "Fee"),
@@ -153,7 +176,7 @@ def _text(v: Any) -> str:
 
 
 def indian(amount: Any) -> str:
-    """15,00,000.00 (Indian digit grouping, 2 places); empty for no value."""
+    """15,00,000 (Indian digit grouping; paise only when there are some: 15,00,000.50); empty for no value."""
     if amount is None or amount == "":
         return ""
     d = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -165,7 +188,7 @@ def indian(amount: Any) -> str:
         head = head[:-2]
     if head:
         groups.insert(0, head)
-    return f"{sign}{','.join([*groups, tail])}.{frac}"
+    return f"{sign}{','.join([*groups, tail])}{'' if frac == '00' else '.' + frac}"
 
 
 def lakhs(amount: Any) -> str:
@@ -206,12 +229,19 @@ def number_words(n: int) -> str:
 
 
 def amount_words(amount: Any) -> str:
-    """Rupees Fifteen Lakh Five Hundred and Paise Fifty Only; empty for no value."""
+    """Fifteen Lakh Five Hundred and Paise Fifty Only (the templates write "Rupees" before it); empty for no value."""
     if amount is None or amount == "":
         return ""
     d = Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     rupees, paise = int(d), int((d - int(d)) * 100)
-    return f"Rupees {number_words(rupees)}{f' and Paise {number_words(paise)}' if paise else ''} Only"
+    return f"{number_words(rupees)}{f' and Paise {number_words(paise)}' if paise else ''} Only"
+
+
+def percent(v: Any) -> str:
+    """2.0000 -> 2.00."""
+    if v is None or v == "":
+        return ""
+    return f"{Decimal(str(v)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}"
 
 
 def day(v: Any) -> str:
@@ -247,6 +277,14 @@ def apr(amount: Any, upfront: Decimal, emi_count: Any, emi_amount: Any, frequenc
 
 
 # ------------------------------------------------------------------------------------------------ the data
+ACRONYMS = {"LLP", "HUF", "SHG", "AOP", "NA"}
+
+
+def _title(label: str) -> str:
+    """PRIVATE LIMITED -> Private Limited; acronyms stay (LLP, HUF)."""
+    return " ".join(w if w in ACRONYMS else w.capitalize() for w in label.split())
+
+
 class _Labels:
     def __init__(self, conn: Connection) -> None:
         t = ref_code_translation.c
@@ -259,7 +297,7 @@ class _Labels:
         if code is None or code == "":
             return ""
         label = self.labels.get((code_list, str(code)))
-        return label.title() if label else _text(code)
+        return _title(label) if label else _text(code)
 
 
 def _rows(conn: Connection, table: Any, sanction_id: int, *where: Any) -> list[dict[str, Any]]:
@@ -279,8 +317,10 @@ def _address(r: dict[str, Any] | None, label: _Labels) -> str:
     return ", ".join(seen)
 
 
-def document_data(conn: Connection, sanction_id: int, *, today: date | None = None) -> dict[str, Any]:
-    """Every placeholder's value for one sanction (the caller checks it is approved)."""
+def document_data(conn: Connection, sanction_id: int, *, today: date | None = None,
+                  guarantor_number: int | None = None) -> dict[str, Any]:  # fmt: skip
+    """Every placeholder's value for one sanction (the caller checks it is approved). guarantor_number: which
+    guarantor `guarantor` is (1, 2 ...); the first when not given."""
     today = today or date.today()
     s = dict(conn.execute(select(dm_sanction).where(dm_sanction.c.sanction_id == sanction_id)).mappings().one())
     label = _Labels(conn)
@@ -325,6 +365,7 @@ def document_data(conn: Connection, sanction_id: int, *, today: date | None = No
             "guarantee_amount_words": amount_words(g.get("guarantee_amount") if g.get("guarantee_amount") is not None
                                                    else amount),
             "board_resolution_date": day(g.get("board_resolution_date")),
+            "fax": _text(g.get("fax")),
         }  # fmt: skip
 
     securities = _rows(conn, dm_sanction_security, sanction_id)
@@ -333,8 +374,31 @@ def document_data(conn: Connection, sanction_id: int, *, today: date | None = No
         text = r.get("document_description") or r.get("description") or r.get("security_type_text")
         return {"number": str(n), "description": _text(text), "value": indian(r.get("security_value"))}
 
+    def fee_text(key: str) -> str:
+        words = FEES[key][1]
+        f = next((f for f in fees if any(w in _text(f.get("fee_code")).upper() for w in words)), None)
+        if f is None:
+            return NOT_APPLICABLE
+        a, pct = fee_amount(f), f.get("fee_percent")
+        parts = [f"Rs. {indian(a)}" if a is not None else "", f"({percent(pct)}%)" if pct is not None else "",
+                 "plus GST" if f.get("gst_extra") else ""]  # fmt: skip
+        return " ".join(p for p in parts if p) or NOT_APPLICABLE
+
+    def joined(rows: list[dict[str, str]]) -> str:
+        return "; ".join(r["description"] for r in rows if r["description"])
+
     primary = [r for r in securities if _text(r.get("security_classification")).startswith("PRIMARY")]
     collateral = [r for r in securities if _text(r.get("security_classification")).startswith("COLLATERAL")]
+    guarantors = [guarantor(n, g) for n, g in enumerate(_rows(conn, dm_sanction_guarantor, sanction_id), 1)]
+    assets = [{"number": str(n), "description": _text(r.get("description")),
+               "type": label("asset_type", r.get("asset_type")), "identification": _text(r.get("asset_id")),
+               "location": _text(r.get("location")), "value": indian(r.get("security_value"))}
+              for n, r in enumerate(_rows(conn, dm_sanction_nesl_security, sanction_id), 1)]  # fmt: skip
+    primary_rows = [security(n, r) for n, r in enumerate(primary, 1)]
+    collateral_rows = [security(n, r) for n, r in enumerate(collateral, 1)]
+    chosen = next(
+        (g for g in guarantors if g["number"] == str(guarantor_number)), guarantors[0] if guarantors else None
+    )
     return {
         "sanction_reference_number": _text(s.get("sanction_reference_number")),
         "borrower_name": borrower_name,
@@ -354,7 +418,7 @@ def document_data(conn: Connection, sanction_id: int, *, today: date | None = No
         "sanctioned_amount": indian(amount),
         "sanctioned_amount_lakhs": lakhs(amount),
         "sanctioned_amount_words": amount_words(amount),
-        "interest_rate": _text(terms.get("interest_rate")),
+        "interest_rate": percent(terms.get("interest_rate")),
         "interest_type": _text(terms.get("interest_type")),
         "tenor_months": _text(terms.get("tenor_months")),
         "repayment_frequency": label("payment_frequency", s.get("payment_frequency")),
@@ -376,9 +440,15 @@ def document_data(conn: Connection, sanction_id: int, *, today: date | None = No
         "total_fees": indian(total) if fees else "",
         "total_fees_words": amount_words(total) if fees else "",
         "today": day(today),
-        "guarantors": [guarantor(n, g) for n, g in enumerate(_rows(conn, dm_sanction_guarantor, sanction_id), 1)],
+        **{f"fee_{key}": fee_text(key) for key in FEES},
+        "primary_security": joined(primary_rows),
+        "collateral_security": joined(collateral_rows),
+        "hypothecated_assets": joined(assets),
+        "corporate_guarantors": "; ".join(g["name"] for g in guarantors if g["kind"] == "Corporate") or NOT_APPLICABLE,
+        "guarantor": chosen or {p.name: "" for p in GUARANTOR},
+        "guarantors": guarantors,
         "fees": [{"number": str(n), "name": _text(f.get("fee_code")), "amount": indian(fee_amount(f)),
-                  "percent": _text(f.get("fee_percent")), "basis": _text(f.get("basis")),
+                  "percent": percent(f.get("fee_percent")), "basis": _text(f.get("basis")),
                   "frequency": _text(f.get("frequency")), "payable_to": _text(f.get("payable_to")),
                   "gst": "plus GST" if f.get("gst_extra") else ""} for n, f in enumerate(fees, 1)],
         "existing_facilities": [{"number": str(n), "name": _text(r.get("facility_name")),
@@ -388,16 +458,14 @@ def document_data(conn: Connection, sanction_id: int, *, today: date | None = No
         "conditions": [{"number": str(n), "kind": _text(r.get("kind")), "text": _text(r.get("condition_text")),
                         "due_date": day(r.get("due_date"))}
                        for n, r in enumerate(_rows(conn, dm_sanction_condition, sanction_id), 1)],
-        "primary_securities": [security(n, r) for n, r in enumerate(primary, 1)],
-        "collateral_securities": [security(n, r) for n, r in enumerate(collateral, 1)],
-        "assets": [{"number": str(n), "description": _text(r.get("description")),
-                    "type": label("asset_type", r.get("asset_type")), "identification": _text(r.get("asset_id")),
-                    "location": _text(r.get("location")), "value": indian(r.get("security_value"))}
-                   for n, r in enumerate(_rows(conn, dm_sanction_nesl_security, sanction_id), 1)],
+        "primary_securities": primary_rows,
+        "collateral_securities": collateral_rows,
+        "assets": assets,
     }  # fmt: skip
 
 
 def catalogue() -> dict[str, Any]:
     """The placeholder list as the Admin page shows it."""
     return {"values": [p.__dict__ for p in PLACEHOLDERS],
+            "objects": {name: [p.__dict__ for p in items] for name, items in OBJECTS.items()},
             "lists": {name: [p.__dict__ for p in items] for name, items in LISTS.items()}}  # fmt: skip
