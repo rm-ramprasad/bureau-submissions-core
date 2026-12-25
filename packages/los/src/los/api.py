@@ -7,7 +7,7 @@ from functools import wraps
 from typing import Any
 
 from flask import Blueprint, jsonify
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import audit
 from app.api.auth import admin_only, current_user
@@ -283,6 +283,35 @@ def list_changes() -> Any:
         sanction_id=int(sanction_id) if sanction_id and str(sanction_id).isdigit() else None,
     )  # fmt: skip
     return jsonify(requests=found)
+
+
+@bp.get("/not-disbursed")
+@module_on
+def not_disbursed() -> Any:
+    """L2-4 (#216): approved commercial sanctions the LMS has no loan account for yet: their reference is in no LMS
+    fetch so far (automn.lms_cr_commercial, any date). They reach the bureau file once the LMS has the account."""
+    from canonical.lms_cr import lms_cr_commercial as lms
+    from canonical.master.tables import dm_sanction_terms as terms
+
+    tenant_id = _tenant_required("sanctions")
+    s = dm_sanction.c
+    with svc().engine.connect() as conn:
+        in_lms = {ref_key(r) for r in conn.execute(select(lms.c.SanctionRefNo).distinct()).scalars() if r}
+        last_fetch = conn.execute(select(func.max(lms.c.transactiondate))).scalar()
+        rows = conn.execute(
+            select(s.sanction_id, s.sanction_reference_number, s.sanction_ref_key, s.full_name, s.first_load_id,
+                   s.updated_at, terms.c.sanction_date, terms.c.sanctioned_amount, terms.c.facility_name)
+            .outerjoin_from(dm_sanction, terms, (terms.c.sanction_id == s.sanction_id) & (terms.c.seq == 1))
+            .where(s.tenant_id == tenant_id, s.status == SANCTION_APPROVED, s.is_active.is_(True),
+                   s.party_kind.in_(LOS_PARTY_KINDS))
+        ).mappings().all()  # fmt: skip
+    found = [
+        {**{k: v for k, v in r.items() if k not in ("sanction_ref_key", "first_load_id")},
+         "entered_in": "LOS" if r["first_load_id"] == changes.LOS_LOAD_ID else "Upload"}
+        for r in rows if r["sanction_ref_key"] not in in_lms
+    ]  # fmt: skip
+    found.sort(key=lambda r: (r["sanction_date"] is None, r["sanction_date"] or r["updated_at"]))
+    return jsonify(sanctions=found, last_lms_date=last_fetch)
 
 
 @bp.get("/changes/<int:change_request_id>")
