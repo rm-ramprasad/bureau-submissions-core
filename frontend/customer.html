@@ -145,12 +145,12 @@
     </template>
 
     <div class="panel flush" x-show="tab === 'history'">
-      <div class="panel-head"><h2>What the uploads changed</h2></div>
+      <div class="panel-head"><h2>What changed</h2></div>
       <div class="panel-body muted" x-show="!hist">Loading…</div>
       <div class="panel-body muted" x-show="hist && !hist.changes.length">No changes since the record was first
         saved.</div>
       <div class="table-wrap" x-show="hist?.changes.length"><table>
-        <thead><tr><th>When</th><th>Part</th><th>Field</th><th>Was</th><th>Became</th><th>Upload</th></tr></thead>
+        <thead><tr><th>When</th><th>Part</th><th>Field</th><th>Was</th><th>Became</th><th>Made by</th></tr></thead>
         <tbody>
           <template x-for="c in hist?.changes || []" :key="c.change_id">
             <tr>
@@ -160,7 +160,10 @@
               <td x-text="fieldLabel(c)"></td>
               <td style="white-space: pre-line" x-text="value(c, 'old_value')"></td>
               <td style="white-space: pre-line" x-text="value(c, 'new_value')"></td>
-              <td><a :href="`upload.html?id=${c.load_id}`" x-text="upload(c.load_id, hist.uploads)"></a></td>
+              <td x-show="!c.change_request_id"><a :href="`upload.html?id=${c.load_id}`" x-text="upload(c.load_id, hist.uploads)"></a></td>
+              <td x-show="c.change_request_id"><a :href="`approvals.html?id=${c.change_request_id}`"
+                  x-text="`LOS change #${c.change_request_id}`"></a>
+                <div class="hint" x-text="madeBy(c.change_request_id)"></div></td>
             </tr>
           </template>
         </tbody>

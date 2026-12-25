@@ -197,6 +197,11 @@ document.addEventListener("alpine:init", () => {
       if (v === "") return "(none)";
       return v.split("; ").map((row) => row.split(" | ").filter((x) => x.trim() !== "").join(" · ")).join("\n");
     },
-    fieldLabel(change) { return change.field === "*list*" ? "whole list replaced" : F.title(change.field); },
+    // an approved LOS change: who made it and who approved it
+    madeBy(id) {
+      const r = this.hist?.requests?.[String(id)];
+      return r ? `made by ${r.maker} on ${F.dt(r.made_at)}, approved by ${r.checker} on ${F.dt(r.checked_at)}` : "";
+    },
+        fieldLabel(change) { return change.field === "*list*" ? "whole list replaced" : F.title(change.field); },
   }));
 });
