@@ -44,7 +44,9 @@ def repo_package_names(root: Path = REPO_PACKAGES) -> set[str]:
     return names
 
 
-OPTIONAL_MODULES = {"function.zip": set(), "function-los.zip": {"los"}}  # zip -> optional modules it must hold
+# zip -> optional modules it must hold, with their own libraries (the los module makes Word documents with docxtpl,
+# which needs python-docx (docx) and lxml; a package without them fails the template upload with a 500)
+OPTIONAL_MODULES = {"function.zip": set(), "function-los.zip": {"los", "docxtpl", "docx", "lxml"}}
 
 
 def check_function_zip(
