@@ -98,6 +98,11 @@ disallow_incomplete_defs = false
 disallow_untyped_calls = false
 disallow_any_generics = false
 
+# docxtpl (LOS document templates) ships no type information.
+[[tool.mypy.overrides]]
+module = ["docxtpl", "docxtpl.*"]
+ignore_missing_imports = true
+
 # Layer rules (requirements.md §1): enforced in CI by `lint-imports`.
 [tool.importlinter]
 root_packages = ["bureau_core", "canonical", "sources", "clientconfig", "app", "los", "shell_azure"]
