@@ -78,6 +78,7 @@
         <a href="#" :class="tab === i && 'on'" @click.prevent="tab = i" x-text="t.title"></a>
       </template>
       <a href="#" x-show="!creating" :class="tab === 'history' && 'on'" @click.prevent="showHistory()">History</a>
+      <a href="#" x-show="!creating && los" :class="tab === 'documents' && 'on'" @click.prevent="showDocuments()">Documents</a>
     </div>
 
     <template x-for="(t, i) in tabs()" :key="t.title">
@@ -188,6 +189,44 @@
         </tbody>
       </table></div>
       <div class="panel-body hint" x-show="hist?.truncated" x-text="`Showing the latest ${hist?.limit} changes.`"></div>
+    </div>
+
+    <div class="panel flush" x-show="tab === 'documents'">
+      <div class="panel-head"><h2>Documents</h2></div>
+      <div class="panel-body muted" x-show="!docs">Loading…</div>
+      <div class="panel-body" x-show="docs?.why_not" x-text="docs?.why_not"></div>
+      <div class="panel-body muted" x-show="docs && !docs.why_not && !docs.templates.length">No templates in use yet;
+        an administrator uploads them on Admin settings.</div>
+      <div class="panel-body" x-show="docs && !docs.why_not && docs.templates.length">
+        <p class="hint">Made from the sanction as approved now. Every document made is kept below.</p>
+        <div class="row">
+          <div><label for="doc-template">Template</label>
+            <select id="doc-template" x-model="docTemplate">
+              <option value="">Choose…</option>
+              <template x-for="t in docs?.templates || []" :key="t.template_id">
+                <option :value="t.template_id" x-text="`${t.name} (v${t.version})`"></option>
+              </template>
+            </select></div>
+          <div x-show="docPerGuarantor()"><label for="doc-guarantor">Guarantor</label>
+            <select id="doc-guarantor" x-model="docGuarantor">
+              <option value="">Choose…</option>
+              <template x-for="g in docs?.guarantors || []" :key="g.number">
+                <option :value="g.number" x-text="`${g.number}. ${g.name} (${g.kind})`"></option>
+              </template>
+            </select></div>
+          <div><button @click="makeDocument()" :disabled="docBusy || !docTemplate || (docPerGuarantor() && !docGuarantor)">Make document</button></div>
+        </div>
+      </div>
+      <div class="table-wrap" x-show="docs?.documents.length"><table>
+        <thead><tr><th>Made</th><th>Template</th><th>Guarantor</th><th>Sanction version</th><th>By</th><th></th></tr></thead>
+        <tbody>
+          <template x-for="d in docs?.documents || []" :key="d.document_id">
+            <tr><td class="nowrap" x-text="F.dt(d.made_at)"></td><td x-text="`${d.name} (v${d.version})`"></td>
+              <td x-text="d.guarantor_seq || ''"></td><td x-text="d.sanction_row_version"></td><td x-text="d.made_by"></td>
+              <td><button class="secondary" @click="downloadDocument(d)">Download</button></td></tr>
+          </template>
+        </tbody>
+      </table></div>
     </div>
   </div>
   </template>
