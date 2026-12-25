@@ -144,3 +144,43 @@ def test_the_history_names_the_maker_and_the_checker(setup, engine):
     request = hist["requests"][str(rid)]
     assert (request["maker"], request["checker"], request["kind"]) == ("priya", "ravi", "CHANGE")
     assert hist["uploads"] == {} or all(int(k) != 0 for k in hist["uploads"])  # an LOS change is not an upload
+
+
+def test_a_maker_creates_a_sanction_and_a_checker_approves_it(setup, engine):
+    make_api, _ = setup
+    maker, checker = make_api().as_user("priya"), make_api().as_user("ravi")
+    status, form = maker.get("/los/new-sanction")
+    assert status == 200 and form["editable"] and form["submission_type"] == "COMMERCIAL"
+    assert form["layout"]["tabs"][-1]["title"] == "Terms & documents (LOS)"
+
+    new = {"sanction": {"full_name": "Zenith Foods Pvt Ltd", "sanction_reference_number": "ignored"},
+           "lists": {"dm_sanction_address": [{"holder_seq": 0, "seq": 1, "address_line_1": "2 Park St"}],
+                     "dm_sanction_terms": [{"seq": 1, "sanctioned_amount": "1500000"}]}}  # fmt: skip
+    status, out = maker.post("/los/changes", kind="NEW", sanction_reference_number="ZF/2026/01", changes=new)
+    assert status == 201 and "ZF/2026/01" in out["message"]
+    rid = out["change_request_id"]
+    with engine.connect() as conn:  # nothing saved before approval
+        assert conn.execute(select(dm_sanction).where(dm_sanction.c.sanction_ref_key == "ZF202601")).first() is None
+    assert checker.get(f"/los/changes/{rid}")[1]["kind"] == "NEW"
+    assert checker.post(f"/los/changes/{rid}/approve")[0] == 200
+    sid = _id(engine, "ZF202601")
+    assert checker.get(f"/los/changes/{rid}")[1]["sanction_id"] == sid  # the request points at the new sanction
+    detail = checker.get(f"/customers/{sid}", tenant_id=T)[1]
+    assert detail["sanction"]["full_name"] == "Zenith Foods Pvt Ltd" and detail["sanction"]["party_kind"] == "ENTITY"
+    assert (
+        detail["sanction"]["status"] == "APPROVED" and detail["lists"]["terms"][0]["sanctioned_amount"] == "1500000.00"
+    )
+    assert detail["holder_lists"]["addresses"][0]["address_line_1"] == "2 Park St"
+
+
+def test_a_new_sanction_needs_a_reference_a_name_and_a_free_number(setup):
+    make_api, _ = setup
+    maker = make_api().as_user("priya")
+    assert maker.post("/los/changes", kind="NEW", changes={"sanction": {"full_name": "X"}})[0] == 400
+    status, err = maker.post("/los/changes", kind="NEW", sanction_reference_number="N/1", changes={})
+    assert status == 400 and "borrower" in err["error"]
+    status, err = maker.post("/los/changes", kind="NEW", sanction_reference_number="SR/1",
+                             changes={"sanction": {"full_name": "X"}})  # fmt: skip
+    assert status == 400 and "saved already" in err["error"]
+    assert maker.post("/los/changes", kind="NEW", sanction_reference_number="N/1", changes=["x"])[0] == 400
+    assert make_api().as_user("asha").get("/los/new-sanction")[1]["editable"] is False  # no maker role

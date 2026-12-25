@@ -18,6 +18,7 @@ from canonical.master import changes
 from canonical.master.tables import (
     CHANGE_CANCEL,
     CHANGE_EDIT,
+    CHANGE_NEW,
     REQUEST_PENDING,
     REQUEST_STATES,
     SANCTION_APPROVED,
@@ -90,6 +91,7 @@ def set_role(username: str, role: str) -> Any:
 # ---------------------------------------------------------------- change requests (L1-3)
 # Commercial first (owner 2026-12-24): only an entity's sanction can be changed in the LOS for now.
 LOS_PARTY_KINDS = ("ENTITY",)
+NEW_SANCTION_TYPE = "COMMERCIAL"  # whose tabs a new sanction's form follows
 
 
 def _need_role(role: str) -> str:
@@ -157,8 +159,10 @@ def propose() -> Any:
     maker = _need_role(CREDIT_MAKER)
     b = body()
     kind = str(b.get("kind") or CHANGE_EDIT).upper()
+    if kind == CHANGE_NEW:
+        return _propose_new(tenant_id, maker, b)
     if kind not in (CHANGE_EDIT, CHANGE_CANCEL):
-        fail("kind must be CHANGE or CANCEL (new sanctions come in L2)")
+        fail("kind must be NEW, CHANGE or CANCEL")
     if not isinstance(b.get("sanction_id"), int):
         fail("sanction_id is required")
     sanction = _sanction(tenant_id, b["sanction_id"])
@@ -173,6 +177,48 @@ def propose() -> Any:
     audit.record(svc().engine, maker, "LOS_CHANGE_PROPOSED", tenant_id=tenant_id, target=ref,
                  after={"change_request_id": request_id, "kind": kind})  # fmt: skip
     return message(f"Sent for approval (request {request_id}).", 201, change_request_id=request_id)
+
+
+def _propose_new(tenant_id: str, maker: str, b: dict[str, Any]) -> Any:
+    """A new commercial sanction (L2-2): {kind: NEW, sanction_reference_number, changes}. The maker types the
+    reference number (owner 2026-12-25); it becomes an Approved sanction when a checker approves it."""
+    ref = str(b.get("sanction_reference_number") or "").strip()
+    if not ref:
+        fail("Type the sanction reference number.")
+    body_changes = b.get("changes") or {}
+    if not isinstance(body_changes, dict):
+        fail("changes must be an object: {sanction: {...}, lists: {...}}")
+    fields = dict(body_changes.get("sanction") or {})
+    fields.pop("sanction_reference_number", None)
+    if not str(fields.get("full_name") or "").strip():
+        fail("Type the borrower's name.")
+    new = {"sanction": {**fields, "party_kind": LOS_PARTY_KINDS[0]}, "lists": body_changes.get("lists") or {}}
+    request_id = _run(lambda: changes.propose(svc().engine, tenant_id, ref, CHANGE_NEW, new, maker))
+    audit.record(svc().engine, maker, "LOS_CHANGE_PROPOSED", tenant_id=tenant_id, target=ref,
+                 after={"change_request_id": request_id, "kind": CHANGE_NEW})  # fmt: skip
+    return message(f"New sanction {ref} sent for approval (request {request_id}).", 201,
+                   change_request_id=request_id)  # fmt: skip
+
+
+@bp.get("/new-sanction")
+@module_on
+def new_sanction_form() -> Any:
+    """What the page needs to offer a new commercial sanction: the tabs (layout), code labels, the fields a sanction
+    may have, and the caller's credit roles."""
+    from app.api.customers import _code_labels
+    from canonical.customer_page import load_layout
+
+    tenant_id = _tenant_required("sanctions")
+    layout = load_layout(NEW_SANCTION_TYPE)
+    if layout is None:
+        fail(f"No page layout for {NEW_SANCTION_TYPE}", 404)
+    roles = sorted(UserRepository(svc().engine).roles(current_user()))
+    return jsonify(
+        submission_type=NEW_SANCTION_TYPE, layout=layout.as_json(),
+        codes=_code_labels(svc().engine, NEW_SANCTION_TYPE, layout.code_lists()),
+        fields=changes.editable_fields(), roles=roles, editable=CREDIT_MAKER in roles, tenant_id=tenant_id,
+        reason=None if CREDIT_MAKER in roles else "You need the Credit maker role (Admin settings, Credit roles).",
+    )  # fmt: skip
 
 
 @bp.get("/changes")
