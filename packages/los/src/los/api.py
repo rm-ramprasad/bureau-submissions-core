@@ -14,7 +14,8 @@ from app.api.auth import admin_only, current_user
 from app.api.common import _tenant_required, arg, body, fail, message, svc
 from app.api.modules import enabled_for_request
 from app.users import CREDIT_CHECKER, CREDIT_MAKER, CREDIT_ROLES, UserError, UserRepository
-from canonical.master import changes
+from canonical.master import changes, entry_checks
+from canonical.master.apply import ref_key
 from canonical.master.tables import (
     CHANGE_CANCEL,
     CHANGE_EDIT,
@@ -23,6 +24,7 @@ from canonical.master.tables import (
     REQUEST_STATES,
     SANCTION_APPROVED,
     dm_sanction,
+    los_change_request,
 )
 from los import MODULE
 
@@ -133,6 +135,44 @@ def _run(action: Callable[[], Any]) -> Any:
         fail(str(exc))
 
 
+MAX_ISSUES_IN_MESSAGE = 5
+
+
+def _issues(ref: str, changes_body: Any) -> list[entry_checks.Issue]:
+    """The upload rules on the sanction as it would be with this change (L2-3)."""
+    c = changes_body if isinstance(changes_body, dict) else {}
+    fields = {k: v for k, v in dict(c.get("sanction") or {}).items() if k != "sanction_reference_number"}
+    lists = {k: v for k, v in dict(c.get("lists") or {}).items() if isinstance(v, list)}
+    tenant_id = _tenant_required("sanctions")
+    with svc().engine.connect() as conn:
+        after = entry_checks.sanction_after(conn, tenant_id, ref_key(ref), fields, lists)
+        return entry_checks.check_sanction(conn, NEW_SANCTION_TYPE, after)
+
+
+def _refuse_errors(issues: list[entry_checks.Issue], what: str) -> None:
+    errors = [i for i in issues if i.severity == "ERROR"]
+    if errors:
+        shown = "; ".join(i.message for i in errors[:MAX_ISSUES_IN_MESSAGE])
+        more = f"; and {len(errors) - MAX_ISSUES_IN_MESSAGE} more" if len(errors) > MAX_ISSUES_IN_MESSAGE else ""
+        fail(f"{what}: {len(errors)} problem(s) to fix first. {shown}{more}")
+
+
+@bp.post("/check")
+@module_on
+def check() -> Any:
+    """The upload's checks on a sanction being entered (L2-3): {sanction_id | sanction_reference_number, changes}.
+    ERROR issues stop it being sent or approved; WARN issues are shown only."""
+    tenant_id = _tenant_required("sanctions")
+    b = body()
+    if isinstance(b.get("sanction_id"), int):
+        ref = _sanction(tenant_id, b["sanction_id"])["sanction_reference_number"]
+    else:
+        ref = str(b.get("sanction_reference_number") or "").strip()
+    issues = _issues(ref, b.get("changes"))
+    return jsonify(issues=[i.as_json() for i in issues], errors=sum(i.severity == "ERROR" for i in issues),
+                   warnings=sum(i.severity == "WARN" for i in issues))  # fmt: skip
+
+
 @bp.get("/sanctions/<int:sanction_id>/edit")
 @module_on
 def edit_form(sanction_id: int) -> Any:
@@ -173,6 +213,8 @@ def propose() -> Any:
     if kind == CHANGE_EDIT and not isinstance(body_changes, dict):
         fail("changes must be an object: {sanction: {...}, lists: {...}}")
     ref = sanction["sanction_reference_number"]
+    if kind == CHANGE_EDIT:
+        _refuse_errors(_issues(ref, body_changes), "Not sent")
     request_id = _run(lambda: changes.propose(svc().engine, tenant_id, ref, kind, body_changes, maker))
     audit.record(svc().engine, maker, "LOS_CHANGE_PROPOSED", tenant_id=tenant_id, target=ref,
                  after={"change_request_id": request_id, "kind": kind})  # fmt: skip
@@ -193,6 +235,12 @@ def _propose_new(tenant_id: str, maker: str, b: dict[str, Any]) -> Any:
     if not str(fields.get("full_name") or "").strip():
         fail("Type the borrower's name.")
     new = {"sanction": {**fields, "party_kind": LOS_PARTY_KINDS[0]}, "lists": body_changes.get("lists") or {}}
+    with svc().engine.connect() as conn:  # said before the checks: the reference is taken whatever they find
+        taken = conn.execute(select(dm_sanction.c.sanction_id).where(
+            dm_sanction.c.tenant_id == tenant_id, dm_sanction.c.sanction_ref_key == ref_key(ref))).first()  # fmt: skip
+    if taken is not None:
+        fail(f"{ref} is saved already: change it instead")
+    _refuse_errors(_issues(ref, new), "Not sent")
     request_id = _run(lambda: changes.propose(svc().engine, tenant_id, ref, CHANGE_NEW, new, maker))
     audit.record(svc().engine, maker, "LOS_CHANGE_PROPOSED", tenant_id=tenant_id, target=ref,
                  after={"change_request_id": request_id, "kind": CHANGE_NEW})  # fmt: skip
@@ -262,10 +310,24 @@ def approve(change_request_id: int) -> Any:
     found = _own_request(change_request_id)
     checker = _need_role(CREDIT_CHECKER)
     comment = (body().get("comment") or "").strip() or None
+    _check_request(change_request_id)
     _run(lambda: changes.approve(svc().engine, change_request_id, checker, comment=comment))
     audit.record(svc().engine, checker, "LOS_CHANGE_APPROVED", tenant_id=found["tenant_id"],
                  target=found["sanction_ref_key"], after={"change_request_id": change_request_id})  # fmt: skip
     return message(f"Approved: request {change_request_id} is saved.")
+
+
+def _check_request(change_request_id: int) -> None:
+    """The checks again at approval, on the sanction as it would be now (a cancellation is not checked)."""
+    r = los_change_request.c
+    with svc().engine.connect() as conn:
+        row = conn.execute(select(r.tenant_id, r.sanction_ref_key, r.kind, r.changes)
+                           .where(r.change_request_id == change_request_id)).mappings().one_or_none()  # fmt: skip
+        if row is None or row["kind"] == CHANGE_CANCEL:
+            return
+        after = entry_checks.request_after(conn, row["tenant_id"], row["sanction_ref_key"], row["changes"])
+        issues = entry_checks.check_sanction(conn, NEW_SANCTION_TYPE, after)
+    _refuse_errors(issues, "Not approved; send it back to the maker")
 
 
 @bp.post("/changes/<int:change_request_id>/reject")

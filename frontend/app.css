@@ -461,3 +461,5 @@ dl.facts dd { margin: 0; }
 .dq-preview caption { text-align: left; padding: 6px 0; font-weight: 600; }
 .dq-tabs { margin: 12px 0 16px; flex-wrap: wrap; }
 .dq-tabs .badge { margin-left: 6px; }
+.issue-list { margin: 6px 0 0; padding-left: 20px; } .issue-list li { margin: 2px 0; }
+.warn-text { color: var(--warn); }
