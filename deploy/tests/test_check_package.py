@@ -31,6 +31,7 @@ GOOD = [
 
 
 LOS = S + "los/__init__.py"
+LOS_LIBS = [S + "docxtpl/__init__.py", S + "docx/__init__.py", S + "lxml/etree.py"]  # documents (L3)
 
 
 def _dist(
@@ -39,7 +40,7 @@ def _dist(
     """function.zip, function-los.zip (by default the same plus the los module) and migrations.zip."""
     for name, entries in (
         ("function.zip", function),
-        ("function-los.zip", [*function, LOS] if with_los is None else with_los),
+        ("function-los.zip", [*function, LOS, *LOS_LIBS] if with_los is None else with_los),
         ("migrations.zip", migrations or ["001_baseline.sql"]),
     ):
         with zipfile.ZipFile(tmp_path / name, "w") as z:
@@ -111,10 +112,12 @@ def test_unknown_shell_and_missing_zips(tmp_path: Path) -> None:
 def test_only_the_los_package_holds_the_los_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cp, "repo_package_names", lambda: {"app", "shell_azure", "los"})
     assert cp.check("azure", _dist(tmp_path, GOOD)) == []
-    problems = cp.check("azure", _dist(tmp_path, [*GOOD, LOS], with_los=GOOD))
+    problems = cp.check("azure", _dist(tmp_path, [*GOOD, LOS], with_los=[*GOOD, LOS]))
     assert problems == [
         "function.zip: repository package the azure shell does not depend on: los",
-        "function-los.zip: missing los",
+        "function-los.zip: missing docx",  # the 500 on template upload (los without its own libraries)
+        "function-los.zip: missing docxtpl",
+        "function-los.zip: missing lxml",
     ]
 
 

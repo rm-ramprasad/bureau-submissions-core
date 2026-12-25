@@ -45,7 +45,12 @@ PY
 }
 zipdir dist/function dist/function.zip
 # function-los.zip (ADR 0005): the same package plus the optional los module, for clients with "modules": ["los"] in
-# installs/<client>/install.json (Publish picks it). Its dependencies are all in the package already.
+# installs/<client>/install.json (Publish picks it). Its own third-party dependencies (docxtpl and what it needs, for
+# documents) go in too, at the locked versions: --no-deps below installs only the los code itself.
+uv export --locked --no-dev --package los --no-emit-workspace --no-hashes --format requirements-txt \
+  -o dist/requirements-los-linux.txt
+uv pip install --quiet --target "$site" --python-platform x86_64-manylinux_2_28 --python-version 3.14 \
+  --only-binary :all: -r dist/requirements-los-linux.txt
 uv build --quiet --package los --wheel --out-dir dist/wheels-los
 uv pip install --quiet --target "$site" --no-deps --python-platform x86_64-manylinux_2_28 --python-version 3.14 \
   dist/wheels-los/*.whl
