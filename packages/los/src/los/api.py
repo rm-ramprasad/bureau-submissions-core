@@ -285,6 +285,29 @@ def list_changes() -> Any:
     return jsonify(requests=found)
 
 
+@bp.get("/placeholders")
+@module_on
+def placeholders() -> Any:
+    """The placeholders a document template may use (L3-1)."""
+    from los.documents import catalogue
+
+    return jsonify(catalogue())
+
+
+@bp.get("/sanctions/<int:sanction_id>/document-data")
+@module_on
+def document_data(sanction_id: int) -> Any:
+    """Every placeholder's value for an approved sanction, as a document would get them (L3-1)."""
+    from los import documents
+
+    tenant_id = _tenant_required("sanctions")
+    sanction = _sanction(tenant_id, sanction_id)
+    if sanction["status"] != SANCTION_APPROVED:
+        fail(f"Documents are made for approved sanctions only; this one is {str(sanction['status']).lower()}.")
+    with svc().engine.connect() as conn:
+        return jsonify(documents.document_data(conn, sanction_id))
+
+
 @bp.get("/not-disbursed")
 @module_on
 def not_disbursed() -> Any:
