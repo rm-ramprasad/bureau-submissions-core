@@ -392,6 +392,112 @@ def template_file(template_id: int) -> Any:
                     headers={"Content-Disposition": f'attachment; filename="{file_name}"'})  # fmt: skip
 
 
+def _credit_user() -> str:
+    """The caller's username when they hold either credit role (documents are for the credit team); 403 otherwise."""
+    user = current_user()
+    if not UserRepository(svc().engine).roles(user) & {CREDIT_MAKER, CREDIT_CHECKER}:
+        fail("You need the Credit maker or Credit checker role (Admin settings, Credit roles).", 403)
+    return user
+
+
+@bp.get("/sanctions/<int:sanction_id>/documents")
+@module_on
+def sanction_documents(sanction_id: int) -> Any:
+    """The documents made for a sanction, the templates in use and its guarantors (L3-4)."""
+    from los import generate, templates
+
+    tenant_id = _tenant_required("sanctions")
+    sanction = _sanction(tenant_id, sanction_id)
+    with svc().engine.connect() as conn:
+        offered = [{k: t[k] for k in ("template_id", "name", "version", "per_guarantor")}
+                   for t in templates.listing(conn, tenant_id) if t["is_active"]]  # fmt: skip
+        made = generate.listing(conn, tenant_id, sanction_id)
+        guarantors = []
+        if sanction["status"] == SANCTION_APPROVED:
+            from los import documents
+
+            guarantors = [{"number": g["number"], "name": g["name"], "kind": g["kind"]}
+                          for g in documents.document_data(conn, sanction_id)["guarantors"]]  # fmt: skip
+    why = None if sanction["status"] == SANCTION_APPROVED else (
+        f"Documents are made for approved sanctions only; this one is {str(sanction['status']).lower()}.")  # fmt: skip
+    return jsonify(templates=offered, documents=made, guarantors=guarantors, why_not=why)
+
+
+@bp.post("/sanctions/<int:sanction_id>/documents")
+@module_on
+def make_document(sanction_id: int) -> Any:
+    """Make a Word document from a template in use, store the copy and record it. Approved sanctions only."""
+    from app.ports.files import StoredFileNotFound
+    from canonical.db import utcnow
+    from los import generate, templates
+
+    from .generate import DocumentError
+
+    tenant_id = _tenant_required("sanctions")
+    user = _credit_user()
+    b = body()
+    sanction = _sanction(tenant_id, sanction_id)
+    if sanction["status"] != SANCTION_APPROVED:
+        fail(f"Documents are made for approved sanctions only; this one is {str(sanction['status']).lower()}.")
+    try:
+        template_id = int(b["template_id"])
+        number = int(b["guarantor_number"]) if b.get("guarantor_number") not in (None, "") else None
+    except KeyError, TypeError, ValueError:
+        fail("Choose a template.")
+    s, now = svc(), utcnow()
+    with s.engine.connect() as conn:
+        t = templates.get(conn, tenant_id, template_id)
+    if t is None or not t["is_active"]:
+        fail("That template is not in use; reload the page.", 404)
+    try:
+        template_file = b"".join(s.store.read_chunks(t["file_uri"]))
+    except StoredFileNotFound:
+        fail("The template file no longer exists in storage; upload the template again.", 404)
+    try:
+        with s.engine.connect() as conn:
+            made = generate.make(conn, t, template_file, sanction_id, number, today=now)
+    except DocumentError as exc:
+        fail(str(exc))
+    except Exception as exc:  # a template that passed the upload check but cannot be filled
+        fail(f"{t['name']} v{t['version']} could not be filled: {exc}. Check the template and upload it again.")
+    uri = s.store.put(f"{tenant_id}/los/documents/{sanction_id}/{made.file_name}", made.data, templates.DOCX_TYPE)
+    with s.engine.begin() as conn:
+        document_id = generate.record(conn, tenant_id=tenant_id, sanction_id=sanction_id, template_id=template_id,
+                                      guarantor_number=number if t["per_guarantor"] else None, made=made,
+                                      file_uri=uri, user=user, now=now)  # fmt: skip
+    audit.record(s.engine, user, "LOS_DOCUMENT_MADE", tenant_id=tenant_id, target=sanction["sanction_reference_number"],
+                 after={"document_id": document_id, "template": t["name"], "version": t["version"]})  # fmt: skip
+    return message(f"{t['name']} made ({made.file_name}).", 201, document_id=document_id)
+
+
+@bp.get("/documents/<int:document_id>/file")
+@module_on
+def document_file(document_id: int) -> Any:
+    """Download a generated document (the stored copy, exactly as it was made)."""
+    from flask import Response
+
+    from app.ports.files import StoredFileNotFound
+    from los import generate, templates
+
+    tenant_id = _tenant_required("sanctions")
+    user = _credit_user()
+    s = svc()
+    with s.engine.connect() as conn:
+        d = generate.get(conn, tenant_id, document_id)
+    if d is None:
+        fail(f"Document {document_id} not found.", 404)
+    try:
+        url = s.store.download_url(d["file_uri"], d["file_name"], templates.DOCX_TYPE)
+    except StoredFileNotFound:
+        fail("The document file no longer exists in storage.", 404)
+    audit.record(s.engine, user, "FILE_DOWNLOADED", tenant_id=tenant_id, target=document_id, kind="los_document",
+                 file=d["file_name"])  # fmt: skip
+    if url:
+        return jsonify(url=url, file_name=d["file_name"])
+    return Response(s.store.read_chunks(d["file_uri"]), mimetype=templates.DOCX_TYPE,
+                    headers={"Content-Disposition": f'attachment; filename="{d["file_name"]}"'})  # fmt: skip
+
+
 @bp.get("/sanctions/<int:sanction_id>/document-data")
 @module_on
 def document_data(sanction_id: int) -> Any:

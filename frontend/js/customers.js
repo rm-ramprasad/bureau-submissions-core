@@ -50,6 +50,10 @@ document.addEventListener("alpine:init", () => {
     d: null,
     hist: null,
     tab: 0,
+    docs: null,  // LOS documents tab
+    docTemplate: "",
+    docGuarantor: "",
+    docBusy: false,
     facts,
 
     los: null,        // LOS (L1-4): may this sanction be changed, by whom, which fields (null = module off)
@@ -171,6 +175,27 @@ document.addEventListener("alpine:init", () => {
         this.stopEdit();
         await this.loadLos();
       } catch (e) { App.error(e); } finally { this.sending = false; }
+    },
+    async showDocuments() {
+      this.tab = "documents";
+      try { this.docs = await Api.get(`/los/sanctions/${F.param("id")}/documents`); } catch (e) { App.error(e); }
+    },
+    docPerGuarantor() {
+      return !!this.docs?.templates.find((t) => String(t.template_id) === String(this.docTemplate))?.per_guarantor;
+    },
+    async makeDocument() {
+      this.docBusy = true;
+      try {
+        const out = await Api.post(`/los/sanctions/${F.param("id")}/documents`,
+                                   { template_id: this.docTemplate, guarantor_number: this.docPerGuarantor() ? this.docGuarantor : null });
+        App.flash(out.message);
+        await this.showDocuments();
+        const made = this.docs?.documents.find((d) => d.document_id === out.document_id);
+        if (made) await this.downloadDocument(made);
+      } catch (e) { App.error(e); } finally { this.docBusy = false; }
+    },
+    async downloadDocument(d) {
+      try { await Api.download(`/los/documents/${d.document_id}/file`); } catch (e) { App.error(e); }
     },
     async showHistory() {
       this.tab = "history";
