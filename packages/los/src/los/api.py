@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from functools import wraps
 from typing import Any
@@ -468,6 +469,100 @@ def make_document(sanction_id: int) -> Any:
     audit.record(s.engine, user, "LOS_DOCUMENT_MADE", tenant_id=tenant_id, target=sanction["sanction_reference_number"],
                  after={"document_id": document_id, "template": t["name"], "version": t["version"]})  # fmt: skip
     return message(f"{t['name']} made ({made.file_name}).", 201, document_id=document_id)
+
+
+@bp.post("/sanctions/<int:sanction_id>/documents/all")
+@module_on
+def make_all_documents(sanction_id: int) -> Any:
+    """Make every template in use for an approved sanction in one go (a per-guarantor template once for each
+    corporate guarantor). All are made before any is kept: one that cannot be filled stops the lot, naming it."""
+    from app.ports.files import StoredFileNotFound
+    from canonical.db import utcnow
+    from los import documents, generate, templates
+
+    from .generate import DocumentError
+
+    tenant_id = _tenant_required("sanctions")
+    user = _credit_user()
+    sanction = _sanction(tenant_id, sanction_id)
+    if sanction["status"] != SANCTION_APPROVED:
+        fail(f"Documents are made for approved sanctions only; this one is {str(sanction['status']).lower()}.")
+    s, now = svc(), utcnow()
+    with s.engine.connect() as conn:
+        offered = [t for t in templates.listing(conn, tenant_id) if t["is_active"]]
+        corporate = generate.corporate_numbers(documents.document_data(conn, sanction_id))
+    if not offered:
+        fail("No templates in use yet; an administrator uploads them on Admin settings.")
+    made, skipped = [], []
+    for t in offered:
+        full = None
+        with s.engine.connect() as conn:
+            full = templates.get(conn, tenant_id, t["template_id"])
+        assert full is not None
+        try:
+            template_file = b"".join(s.store.read_chunks(full["file_uri"]))
+        except StoredFileNotFound:
+            fail(f"The file of {t['name']} no longer exists in storage; upload the template again.", 404)
+        targets: list[int | None] = [int(n) for n in corporate] if t["per_guarantor"] else [None]
+        if not targets:
+            skipped.append(f"{t['name']}: no corporate guarantor")
+        for number in targets:
+            try:
+                with s.engine.connect() as conn:
+                    made.append((full, number, generate.make(conn, full, template_file, sanction_id, number,
+                                                             today=now)))  # fmt: skip
+            except DocumentError as exc:
+                fail(str(exc))
+            except Exception as exc:  # a template that passed the upload check but cannot be filled
+                fail(f"{t['name']} v{t['version']} could not be filled: {exc}. Nothing was made; check the "
+                     "template and upload it again.")  # fmt: skip
+    ids = []
+    for full, number, one in made:
+        uri = s.store.put(f"{tenant_id}/los/documents/{sanction_id}/{one.file_name}", one.data, templates.DOCX_TYPE)
+        with s.engine.begin() as conn:
+            ids.append(generate.record(conn, tenant_id=tenant_id, sanction_id=sanction_id,
+                                       template_id=full["template_id"], guarantor_number=number, made=one,
+                                       file_uri=uri, user=user, now=now))  # fmt: skip
+    audit.record(s.engine, user, "LOS_DOCUMENTS_MADE", tenant_id=tenant_id, target=sanction["sanction_reference_number"],
+                 after={"document_ids": ids, "skipped": skipped})  # fmt: skip
+    note = f" Not made: {'; '.join(skipped)}." if skipped else ""
+    return message(f"{len(ids)} document(s) made.{note}", 201, document_ids=ids, skipped=skipped)
+
+
+@bp.get("/sanctions/<int:sanction_id>/documents/zip")
+@module_on
+def documents_zip(sanction_id: int) -> Any:
+    """The stored copies of the given documents of a sanction, as one zip."""
+    from flask import Response
+
+    from app.ports.files import StoredFileNotFound
+    from los import generate
+
+    tenant_id = _tenant_required("sanctions")
+    user = _credit_user()
+    sanction = _sanction(tenant_id, sanction_id)
+    try:
+        ids = [int(x) for x in str(arg("ids") or "").split(",") if x.strip()]
+    except ValueError:
+        fail("ids: document numbers separated by commas.")
+    if not ids or len(ids) > 50:
+        fail("Give 1 to 50 document numbers.")
+    s, files = svc(), []
+    with s.engine.connect() as conn:
+        rows = [generate.get(conn, tenant_id, i) for i in ids]
+    for d in rows:
+        if d is None or d["sanction_id"] != sanction_id:
+            fail("A document asked for is not one of this sanction's.", 404)
+        try:
+            files.append((d["file_name"], b"".join(s.store.read_chunks(d["file_uri"]))))
+        except StoredFileNotFound:
+            fail(f"The file {d['file_name']} no longer exists in storage.", 404)
+    ref = re.sub(r"[^A-Za-z0-9._-]+", "_", str(sanction["sanction_reference_number"])).strip("_")
+    name = f"{ref}_documents_{rows[0]['made_at']:%Y%m%d}.zip"  # type: ignore[index]
+    audit.record(s.engine, user, "FILE_DOWNLOADED", tenant_id=tenant_id, target=sanction_id, kind="los_documents_zip",
+                 file=name, documents=ids)  # fmt: skip
+    return Response(generate.bundle(files), mimetype="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
 
 
 @bp.get("/documents/<int:document_id>/file")
