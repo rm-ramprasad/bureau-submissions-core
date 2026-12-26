@@ -13,6 +13,23 @@ const HOLDER_LISTS = new Set(["identifiers", "phones", "emails", "addresses"]);
 const blank = (v) => v === null || v === undefined || v === "";
 const norm = (v) => (blank(v) || (typeof v === "string" && !v.trim()) ? null : v);
 const clone = (x) => JSON.parse(JSON.stringify(x));
+// Indian grouping (10,00,000) and words (Ten Lakh), as the sanction documents write amounts
+const indian = (n) => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
+              "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+const twoDigits = (n) => (n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]} ${ONES[n % 10]}`.trim());
+const rupeeWords = (amount) => {
+  let n = Math.floor(Math.abs(amount));
+  if (n === 0) return "Zero";
+  const parts = [];
+  for (const [size, name] of [[10000000, "Crore"], [100000, "Lakh"], [1000, "Thousand"], [100, "Hundred"]]) {
+    const q = Math.floor(n / size);
+    if (q) { parts.push(`${q >= 100 ? rupeeWords(q) : twoDigits(q)} ${name}`); n %= size; }
+  }
+  if (n) parts.push(twoDigits(n));
+  return parts.join(" ");
+};
 
 // The filled fields of a row, as [label, value] pairs (empty fields are left out).
 const facts = (row) => Object.entries(row || {})
@@ -191,8 +208,21 @@ document.addEventListener("alpine:init", () => {
         await this.loadLos();
       } catch (e) { App.error(e); } finally { this.sending = false; }
     },
+    // owner 2026-12-26: Documents is a tab of the layout (panel: documents), with its fields and the documents
+    docTabIndex() { return this.tabs().findIndex((t) => t.panel === "documents"); },
+    isDocumentsTab() { return typeof this.tab === "number" && this.tabs()[this.tab]?.panel === "documents"; },
+    openTab(i) {
+      if (this.tabs()[i]?.panel === "documents" && !this.creating && this.los) { this.showDocuments(); return; }
+      this.tab = i;
+    },
+    amountHint(v) {
+      const n = Number(String(v ?? "").replace(/,/g, ""));
+      if (blank(v) || !Number.isFinite(n)) return "";
+      return `₹ ${indian(n)} · ${rupeeWords(n)}`;
+    },
+    boxSize(f, fallback) { return f.length ? Math.max(6, Math.min(f.length, fallback === 14 ? 24 : 48)) : fallback; },
     async showDocuments() {
-      this.tab = "documents";
+      this.tab = this.docTabIndex();
       try { this.docs = await Api.get(`/los/sanctions/${F.param("id")}/documents`); } catch (e) { App.error(e); }
     },
     docPerGuarantor() {
@@ -259,6 +289,8 @@ document.addEventListener("alpine:init", () => {
     show(field, v) {
       if (blank(v)) return "";
       if (typeof v === "boolean") return v ? "Yes" : "No";
+      if (field.kind === "date") return F.d(String(v).slice(0, 10));
+      if (field.kind === "amount" && Number.isFinite(Number(v))) return indian(Number(v));
       const s = String(v);
       if (field.values?.[s]) return field.values[s];
       if (field.code_list) return this.d.codes?.[field.code_list]?.[s] || s;

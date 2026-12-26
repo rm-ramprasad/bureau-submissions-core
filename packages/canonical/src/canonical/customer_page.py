@@ -21,17 +21,44 @@ reads the customer tables as they are.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
 import yaml
+from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric
 
 from bureau_core.text import normalise_header
 from canonical.master.tables import HOLDER_LISTS, LOS_LISTS, SANCTION_LISTS, dm_sanction, dm_sanction_holder
 from canonical.staging.spec import SpecError, load_spec, type_file
 
 LISTS = {**{name: t for name, t in HOLDER_LISTS.items()}, **SANCTION_LISTS, **LOS_LISTS, "holders": dm_sanction_holder}
+
+
+def clean_label(header: str) -> str:
+    """A workbook header as a form label (owner 2026-12-26): the header itself is kept (tooltip, `header`)."""
+    text = header.replace("\u201f", "'").replace("\u2019", "'").replace("\u2018", "'")
+    text = re.sub(r"\s*\((Name|Code)\)\s*$", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def field_kind(column: Any, code_list: str | None) -> tuple[str, int | None]:
+    """How the form enters a field (owner 2026-12-26): code, date, amount, number, boolean, long or text; and the
+    longest text it takes."""
+    if code_list:
+        return "code", None
+    t = column.type
+    if isinstance(t, Boolean):
+        return "boolean", None
+    if isinstance(t, (Date, DateTime)):
+        return "date", None
+    if isinstance(t, Numeric) and not isinstance(t, Integer):
+        return ("amount" if (t.scale or 0) == 2 else "number"), None
+    if isinstance(t, Integer):
+        return "number", None
+    length = getattr(t, "length", None)
+    return ("long" if length and length >= 500 else "text"), length
 
 
 @dataclass(frozen=True)
@@ -41,10 +68,13 @@ class Field:
     from_sheet: bool  # the label is a header of the tab's sheet
     code_list: str | None = None
     values: tuple[tuple[str, str], ...] = ()
+    header: str | None = None  # the workbook header, kept to compare with the sheet (owner 2026-12-26)
+    kind: str = "text"
+    length: int | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {"name": self.name, "label": self.label, "from_sheet": self.from_sheet, "code_list": self.code_list,
-                "values": dict(self.values)}  # fmt: skip
+                "values": dict(self.values), "header": self.header, "kind": self.kind, "length": self.length}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -61,6 +91,7 @@ class Tab:
     sheet: str
     fields: tuple[Field, ...]
     tables: tuple[TableLayout, ...]
+    panel: str | None = None  # a part of the page shown on the tab too (documents)
 
 
 @dataclass(frozen=True)
@@ -73,35 +104,41 @@ class PageLayout:
         return {f.code_list for f in fields if f.code_list}
 
     def as_json(self) -> dict[str, Any]:
-        return {"tabs": [{"title": t.title, "sheet": t.sheet, "fields": [f.as_json() for f in t.fields],
+        return {"tabs": [{"title": t.title, "sheet": t.sheet, "panel": t.panel, "fields": [f.as_json() for f in t.fields],
                           "tables": [{"list": tb.list, "title": tb.title, "readonly": tb.readonly,
                                       "columns": [c.as_json() for c in tb.columns]}
                                      for tb in t.tables]} for t in self.tabs]}  # fmt: skip
 
 
-def _field(name: str, raw: Any, headers: set[str], where: str) -> Field:
+def _field(name: str, raw: Any, headers: set[str], where: str, column: Any) -> Field:
+    """A header (a plain string, or {header}) is labelled with its cleaned text unless a label is given too; a
+    {label} alone is a caption with no workbook header."""
+
     def header(text: Any) -> str:
         if normalise_header(str(text)) not in headers:
             raise SpecError(f"{where}: {name}: {text!r} is not a header of the sheet")
         return str(text)
 
     if isinstance(raw, str):
-        return Field(name, header(raw), True)
-    if (
-        not isinstance(raw, dict)
-        or set(raw) - {"header", "label", "code_list", "values"}
-        or (("header" in raw) == ("label" in raw))
-    ):
-        raise SpecError(f"{where}: {name}: give a header or {{header|label, code_list, values}} (one of header, label)")
+        raw = {"header": raw}
+    if not isinstance(raw, dict) or set(raw) - {"header", "label", "code_list", "values"} or not set(raw) & {
+        "header", "label"}:  # fmt: skip
+        raise SpecError(f"{where}: {name}: give a header or {{header, label, code_list, values}} (header or label)")
     values = raw.get("values") or {}
     if not isinstance(values, dict):
         raise SpecError(f"{where}: {name}: values must map a code to a header")
+    head = header(raw["header"]) if "header" in raw else None
+    code_list = str(raw["code_list"]) if raw.get("code_list") else None
+    kind, length = field_kind(column, code_list) if column is not None else ("text", None)
     return Field(
         name,
-        header(raw["header"]) if "header" in raw else str(raw["label"]),
-        "header" in raw,
-        str(raw["code_list"]) if raw.get("code_list") else None,
+        str(raw["label"]) if "label" in raw else clean_label(head or ""),
+        head is not None,
+        code_list,
         tuple((str(k), header(v)) for k, v in values.items()),
+        head,
+        kind,
+        length,
     )
 
 
@@ -113,8 +150,9 @@ def parse(data: Any, submission_type: str) -> PageLayout:
     sanction_cols = set(dm_sanction.c.keys())
     tabs = []
     for i, raw in enumerate(data["tabs"]):
-        if not isinstance(raw, dict) or not {"title", "sheet"} <= set(raw) <= {"title", "sheet", "fields", "tables"}:
-            raise SpecError(f"{where}: tab #{i + 1} needs title and sheet, and may have fields and tables")
+        if not isinstance(raw, dict) or not {"title", "sheet"} <= set(raw) <= {"title", "sheet", "fields", "tables",
+                                                                               "panel"}:  # fmt: skip
+            raise SpecError(f"{where}: tab #{i + 1} needs title and sheet, and may have fields, tables and panel")
         title, sheet = str(raw["title"]), str(raw["sheet"])
         if sheet and sheet not in sheets:  # "" = a tab of LOS fields with no workbook sheet: labels only
             raise SpecError(f"{where}: {title}: {sheet!r} is not a sheet of the workbook layout")
@@ -123,7 +161,7 @@ def parse(data: Any, submission_type: str) -> PageLayout:
         for name, f in (raw.get("fields") or {}).items():
             if name not in sanction_cols:
                 raise SpecError(f"{at}: {name!r} is not a field of dm_sanction")
-            fields.append(_field(name, f, sheets.get(sheet, set()), at))
+            fields.append(_field(name, f, sheets.get(sheet, set()), at, dm_sanction.c[name]))
         tables = []
         for t in raw.get("tables") or []:
             if (not isinstance(t, dict) or not {"list", "title", "columns"} <= set(t) <= {"list", "title", "columns", "readonly"}
@@ -134,10 +172,14 @@ def parse(data: Any, submission_type: str) -> PageLayout:
             if bad:
                 raise SpecError(f"{at}: {t['list']} has no fields {bad}")
             columns = tuple(
-                _field(c, v, sheets.get(sheet, set()), f"{at}: {t['list']}") for c, v in t["columns"].items()
+                _field(c, v, sheets.get(sheet, set()), f"{at}: {t['list']}", LISTS[t["list"]].c[c])
+                for c, v in t["columns"].items()
             )
             tables.append(TableLayout(str(t["list"]), str(t["title"]), columns, bool(t.get("readonly"))))
-        tabs.append(Tab(title, sheet, tuple(fields), tuple(tables)))
+        panel = raw.get("panel")
+        if panel not in (None, "documents"):
+            raise SpecError(f"{at}: panel must be documents")
+        tabs.append(Tab(title, sheet, tuple(fields), tuple(tables), panel))
     return PageLayout(submission_type, tuple(tabs))
 
 

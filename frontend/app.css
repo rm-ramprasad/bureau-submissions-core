@@ -463,3 +463,12 @@ dl.facts dd { margin: 0; }
 .dq-tabs .badge { margin-left: 6px; }
 .issue-list { margin: 6px 0 0; padding-left: 20px; } .issue-list li { margin: 2px 0; }
 .warn-text { color: var(--warn); }
+
+/* LOS form inputs by field type (owner 2026-12-26) */
+input[type=number] { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+input.num { width: 14ch; text-align: right; }
+.amount { display: inline-flex; flex-direction: column; gap: 2px; }
+.amount small { font-size: 12px; }
+label.switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+label.switch input { width: 18px; height: 18px; accent-color: var(--accent); }
+dl.facts dt[title]:not([title=""]), th[title]:not([title=""]) { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }

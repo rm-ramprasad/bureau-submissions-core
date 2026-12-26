@@ -75,10 +75,9 @@
 
     <div class="segmented" style="margin-bottom: 16px; flex-wrap: wrap">
       <template x-for="(t, i) in tabs()" :key="t.title">
-        <a href="#" :class="tab === i && 'on'" @click.prevent="tab = i" x-text="t.title"></a>
+        <a href="#" :class="tab === i && 'on'" @click.prevent="openTab(i)" x-text="t.title"></a>
       </template>
       <a href="#" x-show="!creating" :class="tab === 'history' && 'on'" @click.prevent="showHistory()">History</a>
-      <a href="#" x-show="!creating && los" :class="tab === 'documents' && 'on'" @click.prevent="showDocuments()">Documents</a>
     </div>
 
     <template x-for="(t, i) in tabs()" :key="t.title">
@@ -90,10 +89,10 @@
           <div class="panel-body">
             <dl class="facts">
               <template x-for="f in t.fields" :key="f.name"><div style="display: contents">
-                <dt x-text="f.label"></dt>
+                <dt x-text="f.label" :title="f.header ? `Workbook: ${f.header}` : ''"></dt>
                 <dd x-show="!editing || !isEditable(f.name)" x-text="show(f, d.sanction[f.name]) || '—'"></dd>
                 <dd x-show="editing && isEditable(f.name)">
-                  <template x-if="editing && f.code_list">
+<template x-if="f.kind === 'code'">
                     <select x-model="draft.sanction[f.name]" :aria-label="f.label">
                       <option value="">—</option>
                       <template x-for="[k, label] in options(f, draft.sanction[f.name])" :key="k">
@@ -101,9 +100,17 @@
                       </template>
                     </select>
                   </template>
-                  <template x-if="editing && !f.code_list">
-                    <input type="text" x-model="draft.sanction[f.name]" :aria-label="f.label" size="40">
+                  <template x-if="f.kind === 'date'"><input type="date" x-model="draft.sanction[f.name]" :aria-label="f.label"></template>
+                  <template x-if="f.kind === 'boolean'">
+                    <label class="switch"><input type="checkbox" x-model="draft.sanction[f.name]" :aria-label="f.label"><span x-text="draft.sanction[f.name] ? 'Yes' : 'No'"></span></label>
                   </template>
+                  <template x-if="f.kind === 'number'"><input type="number" step="any" x-model="draft.sanction[f.name]" :aria-label="f.label" class="num"></template>
+                  <template x-if="f.kind === 'amount'">
+                    <span class="amount"><input type="text" inputmode="decimal" x-model="draft.sanction[f.name]" :aria-label="f.label" class="num">
+                      <small class="muted" x-text="amountHint(draft.sanction[f.name])"></small></span>
+                  </template>
+                  <template x-if="f.kind === 'long'"><textarea x-model="draft.sanction[f.name]" :aria-label="f.label" rows="2" :maxlength="f.length"></textarea></template>
+                  <template x-if="f.kind === 'text'"><input type="text" x-model="draft.sanction[f.name]" :aria-label="f.label" :maxlength="f.length" :size="boxSize(f, 40)"></template>
                 </dd></div></template>
             </dl>
           </div>
@@ -114,21 +121,31 @@
             <template x-if="editing && !tb.readonly">
               <div>
                 <div class="table-wrap"><table>
-                  <thead><tr><template x-for="c in tb.columns" :key="c.name"><th x-text="c.label"></th></template><th></th></tr></thead>
+                  <thead><tr><template x-for="c in tb.columns" :key="c.name"><th x-text="c.label" :title="c.header ? `Workbook: ${c.header}` : ''"></th></template><th></th></tr></thead>
                   <tbody>
                     <template x-for="(r, n) in editRows(tb)" :key="`${r.holder_seq ?? ''}-${r.seq ?? n}`">
                       <tr>
                         <template x-for="c in tb.columns" :key="c.name">
                           <td>
-                            <template x-if="c.code_list">
-                              <select x-model="r[c.name]" :aria-label="c.label">
-                                <option value="">—</option>
-                                <template x-for="[k, label] in options(c, r[c.name])" :key="k">
-                                  <option :value="k" x-text="label" :selected="String(r[c.name]) === k"></option>
-                                </template>
-                              </select>
-                            </template>
-                            <template x-if="!c.code_list"><input type="text" x-model="r[c.name]" :aria-label="c.label" size="14"></template>
+                  <template x-if="c.kind === 'code'">
+                    <select x-model="r[c.name]" :aria-label="c.label">
+                      <option value="">—</option>
+                      <template x-for="[k, label] in options(c, r[c.name])" :key="k">
+                        <option :value="k" x-text="label" :selected="String(r[c.name]) === k"></option>
+                      </template>
+                    </select>
+                  </template>
+                  <template x-if="c.kind === 'date'"><input type="date" x-model="r[c.name]" :aria-label="c.label"></template>
+                  <template x-if="c.kind === 'boolean'">
+                    <label class="switch"><input type="checkbox" x-model="r[c.name]" :aria-label="c.label"><span x-text="r[c.name] ? 'Yes' : 'No'"></span></label>
+                  </template>
+                  <template x-if="c.kind === 'number'"><input type="number" step="any" x-model="r[c.name]" :aria-label="c.label" class="num"></template>
+                  <template x-if="c.kind === 'amount'">
+                    <span class="amount"><input type="text" inputmode="decimal" x-model="r[c.name]" :aria-label="c.label" class="num">
+                      <small class="muted" x-text="amountHint(r[c.name])"></small></span>
+                  </template>
+                  <template x-if="c.kind === 'long'"><textarea x-model="r[c.name]" :aria-label="c.label" rows="2" :maxlength="c.length"></textarea></template>
+                  <template x-if="c.kind === 'text'"><input type="text" x-model="r[c.name]" :aria-label="c.label" :maxlength="c.length" :size="boxSize(c, 14)"></template>
                           </td>
                         </template>
                         <td><button class="linkish" @click="removeRow(tb, r)">Remove</button></td>
@@ -144,7 +161,7 @@
               the Security list above (into a row, or as a new row); the NeSL file reads the Security list once a row there
               has a NeSL Security type.</p>
             <div class="table-wrap" x-show="(!editing || tb.readonly) && rowsOf(tb).length"><table>
-              <thead><tr><template x-for="c in columnsOf(tb)" :key="c.name"><th x-text="c.label"></th></template>
+              <thead><tr><template x-for="c in columnsOf(tb)" :key="c.name"><th x-text="c.label" :title="c.header ? `Workbook: ${c.header}` : ''"></th></template>
                 <th x-show="editing && tb.list === 'nesl_securities'">Copy into the Security list</th></tr></thead>
               <tbody>
                 <template x-for="(r, n) in rowsOf(tb)" :key="n">
@@ -204,7 +221,9 @@
       <div class="panel-body hint" x-show="hist?.truncated" x-text="`Showing the latest ${hist?.limit} changes.`"></div>
     </div>
 
-    <div class="panel flush" x-show="tab === 'documents'">
+    <div class="panel" x-show="isDocumentsTab() && (creating || !los)"><div class="panel-body muted">Documents are made from an
+      approved sanction: available after a credit checker approves it.</div></div>
+    <div class="panel flush" x-show="isDocumentsTab() && !creating && los">
       <div class="panel-head"><h2>Documents</h2></div>
       <div class="panel-body muted" x-show="!docs">Loading…</div>
       <div class="panel-body" x-show="docs?.why_not" x-text="docs?.why_not"></div>
