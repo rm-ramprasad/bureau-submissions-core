@@ -6,7 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from los import documents as doc
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, update
 
 import app.configstore.settings  # noqa: F401  (its tables, before the engine fixture creates them)
 from app.users import CREDIT_MAKER, UserRepository
@@ -115,6 +115,14 @@ def test_the_data_of_a_sanction(engine):
     assert d["assets"] == [{"number": "1", "description": "CNC lathe", "type": "", "identification": "SN-42",
                             "location": "Hosur", "value": ""}]  # fmt: skip
     assert d["contact_person_name"] == "" and d["conditions"] == []  # empty, never "None"
+    # owner 2026-12-25 (#239): once the LOS keeps the one security list, its rows are the assets too
+    with engine.begin() as conn:
+        conn.execute(update(dm_sanction_security).where(dm_sanction_security.c.seq == 1).values(
+            security_source="LOS", description="Stock in godown", asset_id="GD-1", location="Chennai"))  # fmt: skip
+        d = doc.document_data(conn, sid, today=date(2026, 12, 25))
+    assert [(a["description"], a["identification"], a["location"], a["value"]) for a in d["assets"]] == [
+        ("Stock in godown", "GD-1", "Chennai", "3,00,000")]  # fmt: skip
+    assert [s["description"] for s in d["primary_securities"]] == ["Stock"]  # the documents' own description
 
 
 def test_the_routes(make_api, engine):

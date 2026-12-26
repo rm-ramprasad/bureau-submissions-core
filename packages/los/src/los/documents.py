@@ -20,6 +20,7 @@ from typing import Any
 from sqlalchemy import Connection, select, true
 
 from canonical.master.tables import (
+    SECURITY_SOURCE_LOS,
     dm_sanction,
     dm_sanction_address,
     dm_sanction_condition,
@@ -374,6 +375,10 @@ def document_data(conn: Connection, sanction_id: int, *, today: date | None = No
         }  # fmt: skip
 
     securities = _rows(conn, dm_sanction_security, sanction_id)
+    # Owner 2026-12-25 (#239): the LOS keeps one security list; its rows are also the assets. A sanction only uploads
+    # wrote keeps its assets in the NeSL_Security rows until the maker copies them into the list.
+    los_rows = [r for r in securities if r.get("security_source") == SECURITY_SOURCE_LOS]
+    asset_rows = los_rows or _rows(conn, dm_sanction_nesl_security, sanction_id)
 
     def security(n: int, r: dict[str, Any]) -> dict[str, str]:
         text = r.get("document_description") or r.get("description") or r.get("security_type_text")
@@ -406,7 +411,7 @@ def document_data(conn: Connection, sanction_id: int, *, today: date | None = No
     assets = [{"number": str(n), "description": _text(r.get("description")),
                "type": label("asset_type", r.get("asset_type")), "identification": _text(r.get("asset_id")),
                "location": _text(r.get("location")), "value": indian(r.get("security_value"))}
-              for n, r in enumerate(_rows(conn, dm_sanction_nesl_security, sanction_id), 1)]  # fmt: skip
+              for n, r in enumerate(asset_rows, 1)]  # fmt: skip
     primary_rows = [security(n, r) for n, r in enumerate(primary, 1)]
     collateral_rows = [security(n, r) for n, r in enumerate(collateral, 1)]
     chosen = next(
