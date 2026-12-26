@@ -83,6 +83,12 @@ document.addEventListener("alpine:init", () => {
     creating: !!F.param("new"),   // L2-2: a new sanction (customer.html?new=1)
 
     async init() {
+      // owner 2026-12-26 (form 4/4): the draft is kept in this browser as the maker types; leaving with unsent
+      // changes asks first
+      this.$watch("draft", () => this.saveDraft());
+      window.addEventListener("beforeunload", (e) => {
+        if (this.editing && !this.sending && this.changedCount()) { e.preventDefault(); e.returnValue = ""; }
+      });
       if (this.creating) return this.initNew();
       try {
         this.d = await Api.get(`/customers/${F.param("id")}`, { tenant_id: this.$store.app.tenant || "" });
@@ -97,7 +103,7 @@ document.addEventListener("alpine:init", () => {
         this.d = { sanction: { party_kind: "ENTITY", sanction_reference_number: "" }, holders: [], holder_lists: {},
                    lists: {}, accounts: [], uploads: {}, submission_type: form.submission_type, layout: form.layout,
                    codes: form.codes };
-        if (form.editable) this.startEdit();
+        if (form.editable) this.startEdit();  // offers a kept draft
       } catch (e) { App.error(e); }
     },
     async loadLos() {
@@ -117,10 +123,78 @@ document.addEventListener("alpine:init", () => {
       for (const t of this.tabs()) for (const tb of t.tables) if (!tb.readonly) lists[tb.list] = clone(this.fullList(tb.list));
       this.draft = { sanction: clone(this.d.sanction), lists };
       this.editing = true;
+      this.offerDraft();
     },
-    stopEdit() {
+    stopEdit(sent = false) {
+      if (!sent && this.changedCount() && !confirm("Discard your changes? The draft kept in this browser is deleted too.")) return;
+      this.clearDraft();
       if (this.creating) { location.href = "customers.html"; return; }
       this.editing = false; this.draft = null; this.issues = null;
+    },
+    // ------------------------------------------------ draft kept in this browser (owner 2026-12-26, form 4/4)
+    draftSavedAt: "",
+    draftKey() {
+      const who = `${this.$store.app.tenant || ""}`;
+      return this.creating ? `los-draft:${who}:new` : `los-draft:${who}:${F.param("id")}`;
+    },
+    saveDraft() {
+      clearTimeout(this._draftTimer);
+      this._draftTimer = setTimeout(() => {
+        if (!this.editing || !this.draft || this._offering) return;
+        if (!this.changedCount()) { localStorage.removeItem(this.draftKey()); this.draftSavedAt = ""; return; }
+        const at = new Date();
+        try {
+          localStorage.setItem(this.draftKey(), JSON.stringify({ at: at.toISOString(), row_version: this.los?.row_version ?? null,
+                                                                 copied_from: this.copiedFrom, draft: this.draft }));
+          this.draftSavedAt = at.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+        } catch { this.draftSavedAt = ""; }  // storage full or off: the form still works
+      }, 800);
+    },
+    clearDraft() { try { localStorage.removeItem(this.draftKey()); } catch { /* nothing kept */ } this.draftSavedAt = ""; },
+    offerDraft() {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(this.draftKey()) || "null"); } catch { saved = null; }
+      if (!saved?.draft) return;
+      const when = new Date(saved.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+      const moved = !this.creating && saved.row_version !== null && saved.row_version !== this.los?.row_version;
+      const ask = `A draft from ${when} is kept in this browser.` + (moved ? " The sanction has been changed since then: "
+        + "check every value before sending." : "") + "\n\nRestore it? (Cancel deletes the draft.)";
+      this._offering = true;
+      if (confirm(ask)) {
+        this.draft = saved.draft;
+        this.copiedFrom = saved.copied_from || null;
+        App.flash("Draft restored.");
+      } else this.clearDraft();
+      this._offering = false;
+    },
+    // ------------------------------------------------ copy from an existing sanction (owner 2026-12-26)
+    copyOpen: false, copyQ: "", copyHits: [], copiedFrom: null,
+    async copySearch() {
+      try {
+        const out = await Api.get("/customers", { tenant_id: this.$store.app.tenant || "", q: this.copyQ.trim(), kind: "ENTITY" });
+        this.copyHits = out.customers;
+      } catch (e) { App.error(e); }
+    },
+    async copyFrom(hit) {
+      if (this.changedCount() && !confirm("Replace what you have entered with a copy of this sanction?")) return;
+      let src;
+      try { src = await Api.get(`/customers/${hit.sanction_id}`, { tenant_id: this.$store.app.tenant || "" }); }
+      catch (e) { App.error(e); return; }
+      const ref = this.draft.sanction.sanction_reference_number || "";
+      const sanction = { party_kind: "ENTITY", sanction_reference_number: ref };
+      for (const k of this.los.fields.sanction) if (k in src.sanction && k !== "sanction_reference_number") sanction[k] = src.sanction[k];
+      const lists = {};
+      for (const t of this.tabs()) for (const tb of t.tables) {
+        if (tb.readonly) continue;
+        const allowed = this.los.fields.lists[this.los.fields.list_names[tb.list]] || [];
+        const rows = tb.list === "holders" ? src.holders : HOLDER_LISTS.has(tb.list) ? src.holder_lists[tb.list] : src.lists[tb.list];
+        lists[tb.list] = (rows || []).map((r) => Object.fromEntries(allowed.filter((k) => k in r).map((k) => [k, r[k]])));
+      }
+      this.draft = { sanction, lists };
+      this.copiedFrom = hit.sanction_reference_number;
+      this.copyOpen = false; this.issues = null; this.issuesFor = "";
+      App.flash(`Copied from ${hit.sanction_reference_number}. Change what differs; the new sanction is not linked to it.`);
+      this.recheck();
     },
     editRows(tb) {
       const rows = this.draft.lists[tb.list] || [];
@@ -289,8 +363,9 @@ document.addEventListener("alpine:init", () => {
       try {
         const out = await Api.post("/los/changes", body);
         App.flash(out.message);
-        if (kind === "NEW") { location.href = `approvals.html?view=mine&id=${out.change_request_id}`; return; }
-        this.stopEdit();
+        this.clearDraft();
+        if (kind === "NEW") { this.editing = false; location.href = `approvals.html?view=mine&id=${out.change_request_id}`; return; }
+        this.stopEdit(true);
         await this.loadLos();
       } catch (e) { App.error(e); } finally { this.sending = false; }
     },
