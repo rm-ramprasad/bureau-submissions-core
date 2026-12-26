@@ -38,7 +38,8 @@ def test_inspect_names_unknown_placeholders():
 
 
 @pytest.mark.parametrize("data,why", [(b"not a zip", "not a Word document"), (b"PK broken", "could not be read"),
-                                      (_docx("{{ borrower_name "), "broken")])  # fmt: skip
+                                      (_docx("{{ borrower_name "), "broken"),
+                                      (_docx("Dear Sample Traders"), "no placeholders")])  # fmt: skip
 def test_inspect_refuses_unusable_files(data, why):
     with pytest.raises(templates.TemplateError, match=why):
         templates.inspect(data)
