@@ -131,7 +131,8 @@ def test_the_los_security_rows_replace_the_nesl_sheet_rows(engine):  # noqa: F81
     with engine.begin() as conn:
         conn.execute(insert(dm_sanction_security).values(**key, seq=2, security_type="PROPERTY",
                                                          security_type_text="Immovable Property", asset_id="SY-12",
-                                                         security_value=Decimal("900"), charge_type="Mortgage"))  # fmt: skip
+                                                         security_value=Decimal("900"), charge_type="Mortgage",
+                                                         security_classification="COLLATERAL_FIRST_CHARGE"))  # fmt: skip
     s = load_inputs(engine, engine, TENANT.tenant_id, AS_OF).accounts[0].sanction
-    assert [(x.security_type, x.asset_id, x.security_value, x.charge_type) for x in s.securities] == [
-        ("Immovable Property", "SY-12", Decimal("900"), "Mortgage")]  # fmt: skip
+    assert [(x.security_type, x.asset_id, x.security_value, x.charge_type, x.security_category)
+            for x in s.securities] == [("Immovable Property", "SY-12", Decimal("900"), "Mortgage", "Collateral")]  # fmt: skip

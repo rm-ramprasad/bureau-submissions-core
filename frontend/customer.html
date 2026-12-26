@@ -111,7 +111,7 @@
         <template x-for="tb in t.tables" :key="tb.list">
           <div class="panel flush" x-show="!isEmpty(t) || editing">
             <div class="panel-head"><h2 x-text="`${tb.title} (${rowsOf(tb).length})`"></h2></div>
-            <template x-if="editing">
+            <template x-if="editing && !tb.readonly">
               <div>
                 <div class="table-wrap"><table>
                   <thead><tr><template x-for="c in tb.columns" :key="c.name"><th x-text="c.label"></th></template><th></th></tr></thead>
@@ -139,12 +139,25 @@
                 <div class="panel-body"><button class="secondary" @click="addRow(tb)">Add a row</button></div>
               </div>
             </template>
-            <div class="panel-body muted" x-show="!editing && !rowsOf(tb).length">No rows in the upload.</div>
-            <div class="table-wrap" x-show="!editing && rowsOf(tb).length"><table>
-              <thead><tr><template x-for="c in columnsOf(tb)" :key="c.name"><th x-text="c.label"></th></template></tr></thead>
+            <div class="panel-body muted" x-show="(!editing || tb.readonly) && !rowsOf(tb).length">No rows in the upload.</div>
+            <p class="hint panel-body" x-show="editing && tb.readonly && rowsOf(tb).length">Read only. Copy each row into
+              the Security list above (into a row, or as a new row); the NeSL file reads the Security list once a row there
+              has a NeSL Security type.</p>
+            <div class="table-wrap" x-show="(!editing || tb.readonly) && rowsOf(tb).length"><table>
+              <thead><tr><template x-for="c in columnsOf(tb)" :key="c.name"><th x-text="c.label"></th></template>
+                <th x-show="editing && tb.list === 'nesl_securities'">Copy into the Security list</th></tr></thead>
               <tbody>
                 <template x-for="(r, n) in rowsOf(tb)" :key="n">
-                  <tr><template x-for="c in columnsOf(tb)" :key="c.name"><td x-text="show(c, r[c.name])"></td></template></tr>
+                  <tr><template x-for="c in columnsOf(tb)" :key="c.name"><td x-text="show(c, r[c.name])"></td></template>
+                    <td x-show="editing && tb.list === 'nesl_securities'">
+                      <select aria-label="Copy into" @change="copyNesl(r, $event.target.value); $event.target.value = ''">
+                        <option value="">Copy into…</option>
+                        <option value="new">a new security row</option>
+                        <template x-for="s in (draft?.lists.securities || [])" :key="s.seq">
+                          <option :value="s.seq" x-text="`security row ${s.seq}`"></option>
+                        </template>
+                      </select>
+                    </td></tr>
                 </template>
               </tbody>
             </table></div>

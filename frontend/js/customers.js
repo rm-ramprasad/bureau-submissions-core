@@ -97,7 +97,7 @@ document.addEventListener("alpine:init", () => {
     },
     startEdit() {
       const lists = {};
-      for (const t of this.tabs()) for (const tb of t.tables) lists[tb.list] = clone(this.fullList(tb.list));
+      for (const t of this.tabs()) for (const tb of t.tables) if (!tb.readonly) lists[tb.list] = clone(this.fullList(tb.list));
       this.draft = { sanction: clone(this.d.sanction), lists };
       this.editing = true;
     },
@@ -112,7 +112,22 @@ document.addEventListener("alpine:init", () => {
     addRow(tb) {
       const rows = this.draft.lists[tb.list];
       const seq = Math.max(0, ...rows.map((r) => (HOLDER_LISTS.has(tb.list) && r.holder_seq !== 0 ? 0 : r.seq || 0))) + 1;
-      rows.push(HOLDER_LISTS.has(tb.list) ? { holder_seq: 0, seq } : { seq });
+      rows.push(HOLDER_LISTS.has(tb.list) ? { holder_seq: 0, seq } : tb.list === "securities" ? { seq, currency: "INR" } : { seq });
+      return rows[rows.length - 1];
+    },
+    // owner 2026-12-25 (#238): one Security list; a NeSL_Security row of an earlier upload is copied into it
+    copyNesl(old, target) {
+      const rows = this.draft.lists.securities;
+      const row = target === "new" ? this.addRow({ list: "securities" }) : rows.find((r) => String(r.seq) === String(target));
+      if (!row) return;
+      const nesl = { security_type_text: old.security_type, charge_created_date: old.charge_created_date,
+                     charge_type: old.charge_type, asset_type: old.asset_type, asset_id: old.asset_id,
+                     description: old.description, roc_charge_id: old.roc_charge_id, cersai_id: old.cersai_id,
+                     remarks: old.remarks, location: old.location };
+      for (const [k, v] of Object.entries(nesl)) if (!blank(v)) row[k] = v;
+      for (const k of ["security_value", "valuation_date"]) if (blank(row[k]) && !blank(old[k])) row[k] = old[k];
+      App.flash(target === "new" ? "Added as a new security row: pick its classification and type." :
+                `Copied into security row ${target}.`, "ok");
     },
     removeRow(tb, row) {
       const rows = this.draft.lists[tb.list];

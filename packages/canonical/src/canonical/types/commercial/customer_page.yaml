@@ -162,7 +162,10 @@ tabs:
       relationship_to_borrower: {label: Relationship with the borrower (LOS)}
       guarantee_amount: {label: Guarantee amount (LOS; empty = full loan)}
       board_resolution_date: {label: Board resolution date (LOS)}
-- title: Security (SS)
+# Owner 2026-12-25 (#238): ONE Security section. A row is one security with the SS fields (the Commercial file reads
+# them) and the NeSL_Security fields (the NeSL file reads them). Classification is entered once: the NeSL category is
+# worked out from it. NeSL fields are typed as written (dropdowns once the owner has reviewed the lists). The NeSL_Security rows of earlier uploads are shown below it, read only, to copy into the list.
+- title: Security
   sheet: SS
   tables:
   - list: securities
@@ -170,10 +173,37 @@ tabs:
     columns:
       security_value: Value of Security
       currency: Currency Type
-      security_type: {header: Type of Security (Name), code_list: security_type}
-      security_classification: {header: Security Classification (Name), code_list: security_classification}
       valuation_date: Date of Valuation
+      security_classification: {header: Security Classification (Name), code_list: security_classification}
+      security_type: {header: Type of Security (Name), code_list: security_type}
+      security_type_text: {label: NeSL Security type}
+      charge_created_date: {label: Date of creation of Security Interest}
+      charge_type: {label: NeSL Type of Charge created}
+      asset_type: {label: NeSL Asset type}
+      asset_id: {label: Asset ID}
+      description: {label: Description of security}
+      roc_charge_id: {label: ROC Charge ID}
+      cersai_id: {label: CERSAI Security Interest ID}
+      remarks: {label: Part-B Remarks}
+      location: {label: Location of the asset (LOS)}
       document_description: {label: Description in the documents (LOS)}
+  - list: nesl_securities
+    title: NeSL rows from earlier uploads (copy them into the Security list)
+    readonly: true
+    columns:
+      charge_created_date: {label: Date of creation of Security Interest}
+      charge_type: {label: NeSL Type of Charge created, code_list: nesl_charge_type}
+      asset_type: {label: NeSL Asset type, code_list: nesl_asset_type}
+      security_type: {label: NeSL Security type, code_list: nesl_security_type}
+      security_category: {label: NeSL Security Category, code_list: nesl_security_category}
+      asset_id: {label: Asset ID}
+      description: {label: Description of security}
+      security_value: {label: Value of security}
+      valuation_date: {label: Date of valuation}
+      roc_charge_id: {label: ROC Charge ID}
+      cersai_id: {label: CERSAI Security Interest ID}
+      remarks: {label: Part-B Remarks}
+      location: {label: Location of the asset (LOS)}
 - title: Cheque dishonour (CD)
   sheet: CD
   tables:
@@ -186,25 +216,6 @@ tabs:
       dishonour_count: Number of times dishonoured
       cheque_issue_date: Cheque Issue Date
       reason: {header: Reason for Dishonour, code_list: dishonour_reason}
-- title: NeSL Security
-  sheet: NeSL_Security
-  tables:
-  - list: nesl_securities
-    title: NeSL securities
-    columns:
-      charge_created_date: Date of creation of Security Interest
-      charge_type: {header: NeSL Type of Charge created, code_list: nesl_charge_type}
-      asset_type: {header: NeSL Asset type, code_list: nesl_asset_type}
-      security_type: {header: NeSL Security type, code_list: nesl_security_type}
-      security_category: {header: NeSL Security Category, code_list: nesl_security_category}
-      asset_id: Asset ID
-      description: 'Description of security '
-      security_value: Value of security
-      valuation_date: 'Date of valuation '
-      roc_charge_id: ROC Charge ID
-      cersai_id: CERSAI Security Interest ID
-      remarks: Part-B Remarks
-      location: {label: Location of the asset (LOS)}
 # LOS (ADR 0006, owner 2026-12-25): the fields the sanction documents need, entered in the app (no workbook sheet)
 - title: Terms & documents (LOS)
   sheet: ''

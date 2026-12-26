@@ -52,6 +52,7 @@ class TableLayout:
     list: str
     title: str
     columns: tuple[Field, ...]
+    readonly: bool = False  # shown, never edited in the LOS (old NeSL_Security rows, owner 2026-12-25 #238)
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,8 @@ class PageLayout:
 
     def as_json(self) -> dict[str, Any]:
         return {"tabs": [{"title": t.title, "sheet": t.sheet, "fields": [f.as_json() for f in t.fields],
-                          "tables": [{"list": tb.list, "title": tb.title, "columns": [c.as_json() for c in tb.columns]}
+                          "tables": [{"list": tb.list, "title": tb.title, "readonly": tb.readonly,
+                                      "columns": [c.as_json() for c in tb.columns]}
                                      for tb in t.tables]} for t in self.tabs]}  # fmt: skip
 
 
@@ -124,8 +126,9 @@ def parse(data: Any, submission_type: str) -> PageLayout:
             fields.append(_field(name, f, sheets.get(sheet, set()), at))
         tables = []
         for t in raw.get("tables") or []:
-            if not isinstance(t, dict) or set(t) != {"list", "title", "columns"} or t["list"] not in LISTS:
-                raise SpecError(f"{at}: each table needs list (one of {sorted(LISTS)}), title and columns")
+            if (not isinstance(t, dict) or not {"list", "title", "columns"} <= set(t) <= {"list", "title", "columns", "readonly"}
+                    or t["list"] not in LISTS):  # fmt: skip
+                raise SpecError(f"{at}: each table needs list (one of {sorted(LISTS)}), title and columns (readonly)")
             cols = set(LISTS[t["list"]].c.keys())
             bad = [c for c in t["columns"] if c not in cols]
             if bad:
@@ -133,7 +136,7 @@ def parse(data: Any, submission_type: str) -> PageLayout:
             columns = tuple(
                 _field(c, v, sheets.get(sheet, set()), f"{at}: {t['list']}") for c, v in t["columns"].items()
             )
-            tables.append(TableLayout(str(t["list"]), str(t["title"]), columns))
+            tables.append(TableLayout(str(t["list"]), str(t["title"]), columns, bool(t.get("readonly"))))
         tabs.append(Tab(title, sheet, tuple(fields), tuple(tables)))
     return PageLayout(submission_type, tuple(tabs))
 
