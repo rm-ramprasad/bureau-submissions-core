@@ -506,3 +506,6 @@ dl.facts dt[title]:not([title=""]), th[title]:not([title=""]) { text-decoration:
 .progress .bar { height: 6px; background: #e7e8ee; border-radius: 3px; overflow: hidden; }
 .progress .bar span { display: block; height: 6px; background: var(--accent); }
 .issues-box { max-height: 30vh; overflow-y: auto; }
+
+/* LOS form 4/4: copy from a sanction (owner 2026-12-26) */
+ul.plain-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

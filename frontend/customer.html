@@ -24,7 +24,26 @@
                    placeholder="as on the sanction letter" x-show="draft"></div>
           <p class="hint">Commercial. Fill in the tabs below, then <b>Send for approval</b>; it becomes a sanction when a
             credit checker approves it.</p>
+          <button class="secondary" x-show="draft" @click="copyOpen = !copyOpen">Copy from a sanction…</button>
         </div>
+        <div class="panel" x-show="creating && copyOpen">
+          <div class="panel-body">
+            <p class="hint">Start from an existing commercial sanction: every field and list is copied except its
+              reference number. Nothing links the new sanction to it.</p>
+            <form class="row" @submit.prevent="copySearch()">
+              <input type="search" x-model="copyQ" placeholder="Reference, name or PAN" aria-label="Find a sanction to copy" size="32">
+              <button type="submit" class="secondary">Find</button>
+            </form>
+            <ul class="plain-list">
+              <template x-for="h in copyHits" :key="h.sanction_id">
+                <li><button class="linkish" @click="copyFrom(h)"><span class="mono" x-text="h.sanction_reference_number"></span>
+                  · <span x-text="h.full_name"></span></button></li>
+              </template>
+            </ul>
+            <p class="muted" x-show="copyQ && !copyHits.length">No match yet: press Find.</p>
+          </div>
+        </div>
+        <p class="hint" x-show="creating && copiedFrom" x-text="`Copied from sanction ${copiedFrom}.`"></p>
         <h1 x-show="!creating" x-text="d.sanction.full_name || d.sanction.sanction_reference_number"></h1>
         <p class="subtitle" x-show="!creating">Sanction <span class="mono" x-text="d.sanction.sanction_reference_number"></span>
           · <span x-text="kindLabel(d.sanction.party_kind)"></span>
@@ -58,7 +77,8 @@
         <span><b x-text="creating ? 'New sanction.' : 'Changing this sanction.'"></b>
           <span x-show="!changedCount()">Edit a field or a row in any tab below; then send it for approval.</span>
           <span x-show="changedCount()" x-text="`${changedCount()} part(s) changed.`"></span>
-          Nothing is saved until a credit checker approves it.</span>
+          Nothing is saved until a credit checker approves it.
+          <span class="muted" x-show="draftSavedAt" x-text="`Draft kept in this browser ${draftSavedAt}.`"></span></span>
         <span class="progress" x-show="requiredTotal()" :title="'Required fields filled, all tabs'">
           <span x-text="`${requiredFilled()} of ${requiredTotal()} required filled`"></span>
           <span class="bar"><span :style="`width: ${Math.round(100 * requiredFilled() / requiredTotal())}%`"></span></span></span>
