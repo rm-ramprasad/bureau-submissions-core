@@ -117,14 +117,20 @@ def los_nesl_security(table: Any) -> ColumnElement[bool]:
     return and_(table.c.security_source == SECURITY_SOURCE_LOS, table.c.security_type_text.is_not(None))
 
 
+def los_security_category(table: Any) -> ColumnElement[Any]:
+    """The NeSL category of a LOS security row: from its classification, entered once (owner 2026-12-25, #238)."""
+    c = table.c.security_classification
+    return case((c.like("PRIMARY%"), "Primary"), (c.like("COLLATERAL%"), "Collateral"), else_=table.c.security_category)
+
+
 def nesl_security_rows() -> FromClause:
     """The NeSL securities of every sanction, with the dm_sanction_nesl_security columns: a sanction's LOS security
     rows that carry NeSL fields when it has any, else its NeSL_Security rows from the uploads."""
     ls, ns = dm_sanction_security, dm_sanction_nesl_security
     names = [n for n in NESL_SECURITY_MAP.values()]
-    from_los = select(ls.c.sanction_id, ls.c.seq,
-                      *((ls.c.security_type_text if n == "security_type" else ls.c[n]).label(n) for n in names)
-                      ).where(los_nesl_security(ls))  # fmt: skip
+    los_columns = {"security_type": ls.c.security_type_text, "security_category": los_security_category(ls)}
+    from_los = select(ls.c.sanction_id, ls.c.seq, *(los_columns.get(n, ls.c[n]).label(n) for n in names)).where(
+        los_nesl_security(ls))  # fmt: skip
     has_los = exists(select(ls.c.sanction_id).where(ls.c.sanction_id == ns.c.sanction_id, los_nesl_security(ls)))
     from_upload = select(ns.c.sanction_id, ns.c.seq, *(ns.c[n] for n in names)).where(~has_los)
     return union_all(from_los, from_upload).subquery("nesl_security")

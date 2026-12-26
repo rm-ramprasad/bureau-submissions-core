@@ -146,6 +146,8 @@ def _sanction_fields(fields: dict[str, Any], *, new: bool) -> dict[str, Any]:
 def _list_rows(name: str, rows: Any) -> list[dict[str, Any]]:
     if name not in LISTS:
         raise ChangeError(f"Unknown list {name}")
+    if name == "dm_sanction_nesl_security":  # owner 2026-12-25 (#238): one Security list in the LOS
+        raise ChangeError("NeSL fields are entered in the Security list: the NeSL_Security rows are read only")
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         raise ChangeError(f"{name}: a list of rows is expected")
     allowed, table = LISTS[name], LIST_TABLES[name]

@@ -317,3 +317,9 @@ def test_a_los_security_row_holds_both_sections_and_defaults_to_inr(eng):
         rows = conn.execute(select(dm_sanction_security).order_by(dm_sanction_security.c.seq)).mappings().all()
     assert [(r["security_source"], r["currency"], r["security_type_text"], r["location"]) for r in rows] == [
         ("LOS", "INR", "Immovable Property", "Chennai"), ("LOS", "USD", None, None)]  # fmt: skip
+
+
+def test_the_old_nesl_list_is_read_only_in_the_los(eng):
+    rows = [{"seq": 1, "charge_type": "Mortgage"}]
+    with pytest.raises(ChangeError, match="read only"):
+        propose(eng, T, "SR/1", "CHANGE", {"lists": {"dm_sanction_nesl_security": rows}}, MAKER, now=NOW)

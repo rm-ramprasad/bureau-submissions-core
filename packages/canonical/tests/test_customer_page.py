@@ -16,11 +16,24 @@ def test_each_type_layout_loads_with_checked_headers(submission_type):
 
 def test_commercial_tabs_follow_the_workbook_sheets():
     layout = load_layout("COMMERCIAL")
-    assert [t.sheet for t in layout.tabs] == ["Sanction", "BS", "AS", "RS", "GS", "SS", "CD", "NeSL_Security", ""]
+    assert [t.sheet for t in layout.tabs] == ["Sanction", "BS", "AS", "RS", "GS", "SS", "CD", ""]
     los = layout.tabs[-1]  # ADR 0006: the LOS fields, no workbook sheet, labels only
     assert los.title == "Terms & documents (LOS)" and not any(f.from_sheet for f in los.fields)
     assert [t.list for t in los.tables] == ["terms", "fees", "conditions", "existing_facilities"]
     assert "Loan accounts" not in [t.title for t in layout.tabs]  # owner 2026-12-06: not shown
+    security = next(t for t in layout.tabs if t.title == "Security")  # owner 2026-12-25 (#238): one section
+    one, old = security.tables
+    assert (one.list, one.readonly, old.list, old.readonly) == ("securities", False, "nesl_securities", True)
+    names = [c.name for c in one.columns]
+    assert {
+        "currency",
+        "security_type",
+        "security_classification",
+        "security_type_text",
+        "asset_id",
+        "location",
+    } <= set(names)
+    assert "security_category" not in names  # the NeSL category comes from the classification
 
 
 def test_a_type_without_a_layout_gets_none():
