@@ -142,6 +142,7 @@ def check_sanction(conn: Connection, submission_type: str, after: dict[str, Any]
         for c in block.checks:
             if c.check in RUN:
                 out.extend(_run(c, block.sheet, sheet.rows, mapped, after, codes, today))
+    out.extend(_security_complete(submission_type, after))
     return sorted(out, key=lambda i: (i.severity != "ERROR", i.sheet, i.row or 0))
 
 
@@ -196,4 +197,26 @@ def _run(c: Check, sheet: str, sheet_rows: str, mapped: dict[str, MappedColumn],
                 o = _as_date(r.get(other.target.column)) if other is not None and other.target is not None else None
                 if d is not None and o is not None and d < o:
                     issue(n, col, f"{d:%d-%m-%Y} is before {other.header if other else ''} {o:%d-%m-%Y}")
+    return out
+
+
+SECURITY_SHEET = "Security"  # the LOS tab
+
+
+def _security_complete(submission_type: str, after: dict[str, Any]) -> list[Issue]:
+    """Owner 2026-12-25 (#238): a security has one set of fields, and the credit team fills every one of them (the
+    Commercial file reads some, the NeSL file others, the documents others). The fields are the Security list's
+    columns on the Sanctions page (customer_page.yaml); an upload is not checked here."""
+    from canonical.customer_page import load_layout
+
+    layout = load_layout(submission_type)
+    table = SANCTION_LISTS["securities"]
+    columns = [c for t in (layout.tabs if layout else ()) for tb in t.tables
+               if tb.list == "securities" and not tb.readonly for c in tb.columns]  # fmt: skip
+    out: list[Issue] = []
+    for n, r in enumerate(sorted(after["lists"].get(table.name) or [], key=lambda r: r.get("seq") or 0), 1):
+        empty = [c.label for c in columns if _blank(r.get(c.name))]
+        if empty:
+            out.append(Issue("ERROR", "LOS.SECURITY_INCOMPLETE", SECURITY_SHEET, n, ", ".join(empty),
+                             f"{SECURITY_SHEET} row {n}: fill every field ({', '.join(empty)} empty)"))  # fmt: skip
     return out

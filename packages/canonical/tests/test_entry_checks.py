@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from canonical.customer_page import load_layout
 from canonical.fieldmap import MappedColumn, Target
 from canonical.master import entry_checks as ec
 from canonical.staging.checks import Check, load_checks
@@ -49,3 +50,14 @@ def test_every_commercial_rule_is_run_or_named_as_not_run():
     assert checks is not None
     kinds = {c.check for b in checks.sheets for c in b.checks}
     assert kinds <= ec.RUN | ec.NOT_RUN and not ec.RUN & ec.NOT_RUN
+
+
+def test_every_field_of_a_security_is_filled():
+    """Owner 2026-12-25 (#238): one set of fields per security; the credit team fills all of them."""
+    layout = load_layout("COMMERCIAL")
+    assert layout is not None
+    full = {c.name: "x" for t in layout.tabs for tb in t.tables if tb.list == "securities" for c in tb.columns}
+    assert len(full) == 16
+    rows = [{**full, "seq": 1}, {**full, "seq": 2, "asset_id": "", "cersai_id": None}]
+    issues = ec._security_complete("COMMERCIAL", {"sanction": {}, "lists": {"dm_sanction_security": rows}})
+    assert [(i.severity, i.row, i.field) for i in issues] == [("ERROR", 2, "Asset ID, CERSAI Security Interest ID")]
