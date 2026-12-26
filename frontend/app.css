@@ -481,3 +481,28 @@ dl.facts dt[title]:not([title=""]), th[title]:not([title=""]) { text-decoration:
 .warned input, .warned select, .warned textarea { border-color: #c98a00; }
 .tab-count { margin-left: 6px; display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: #b42318;
   color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
+
+/* LOS form 3/4: grouped fields, cards for wide lists, top bar (owner 2026-12-26) */
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 32px; }
+.field-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 20px; }
+@media (max-width: 900px) { .field-grid, .field-grid.four { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 901px) and (max-width: 1200px) { .field-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.field-label { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.field-label[title]:not([title=""]) { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.field-input input[type=text], .field-input select, .field-input textarea { max-width: 100%; box-sizing: border-box; }
+.field-input textarea { width: 100%; }
+.cards { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 4px; }
+.card { border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.card.card-invalid { border-color: #b42318; }
+.card-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; background: #fafbfc; border-radius: 10px; }
+.card-head .spacer { flex: 1; }
+.card-toggle { font-size: 15px; color: inherit; text-align: left; }
+.card-body { padding: 8px 16px 16px; }
+.group-title { margin: 12px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.pill { font-size: 12px; border-radius: 10px; padding: 1px 10px; }
+.pill.ok { background: #e8f5e9; color: #1b5e20; }
+.pill.bad { background: #fde8e4; color: #b42318; }
+.progress { display: inline-flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); min-width: 200px; }
+.progress .bar { height: 6px; background: #e7e8ee; border-radius: 3px; overflow: hidden; }
+.progress .bar span { display: block; height: 6px; background: var(--accent); }
+.issues-box { max-height: 30vh; overflow-y: auto; }

@@ -59,10 +59,13 @@
           <span x-show="!changedCount()">Edit a field or a row in any tab below; then send it for approval.</span>
           <span x-show="changedCount()" x-text="`${changedCount()} part(s) changed.`"></span>
           Nothing is saved until a credit checker approves it.</span>
+        <span class="progress" x-show="requiredTotal()" :title="'Required fields filled, all tabs'">
+          <span x-text="`${requiredFilled()} of ${requiredTotal()} required filled`"></span>
+          <span class="bar"><span :style="`width: ${Math.round(100 * requiredFilled() / requiredTotal())}%`"></span></span></span>
         <button @click="propose(creating ? 'NEW' : 'CHANGE')" :disabled="sending || !changedCount()">Send for approval</button>
         <button class="secondary" @click="stopEdit()" :disabled="sending">Discard</button>
       </div>
-      <div class="panel-body" x-show="issues && issues.issues.length">
+      <div class="panel-body issues-box" x-show="issues && issues.issues.length">
         <b x-text="issues?.errors ? `${issues.errors} problem(s) to fix before sending` : 'Warnings (it can still be sent)'"></b>
         <span class="muted">The same checks as an upload; the tab name is the upload sheet.</span>
         <ul class="issue-list">
@@ -85,13 +88,15 @@
         <p class="hint" x-show="t.sheet">Labels are the column headers of the workbook's
           <b x-text="t.sheet"></b> sheet; codes show as the workbook label with the code in brackets.</p>
         <div class="panel" x-show="isEmpty(t) && !editing"><div class="panel-body muted">No rows in the upload.</div></div>
-        <div class="panel" x-show="t.fields.length && (!isEmpty(t) || editing)">
-          <div class="panel-body">
-            <dl class="facts">
-              <template x-for="f in t.fields" :key="f.name"><div style="display: contents">
-                <dt :title="f.header ? `Workbook: ${f.header}` : ''"><span x-text="f.label"></span><span class="req" x-show="editing && isRequired('sanction', f.name)" aria-label="required"> *</span></dt>
-                <dd x-show="!editing || !isEditable(f.name)" x-text="show(f, d.sanction[f.name]) || '—'"></dd>
-                <dd x-show="editing && isEditable(f.name)" :class="fieldSeverity('sanction', f.name, null) === 'ERROR' ? 'invalid' : fieldSeverity('sanction', f.name, null) && 'warned'">
+        <template x-for="g in fieldGroups(t)" :key="g.title">
+          <div class="panel" x-show="g.fields.length && (!isEmpty(t) || editing)">
+            <div class="panel-head" x-show="g.title"><h2 x-text="g.title"></h2></div>
+            <div class="panel-body"><div class="field-grid">
+              <template x-for="f in g.fields" :key="f.name">
+                <div class="field" :class="editing && (fieldSeverity('sanction', f.name, null) === 'ERROR' ? 'invalid' : fieldSeverity('sanction', f.name, null) && 'warned')">
+                  <div class="field-label" :title="f.header ? `Workbook: ${f.header}` : ''"><span x-text="f.label"></span><span class="req" x-show="editing && isRequired('sanction', f.name)" aria-label="required"> *</span></div>
+                  <div class="field-value" x-show="!editing || !isEditable(f.name)" x-text="show(f, d.sanction[f.name]) || '—'"></div>
+                  <div class="field-input" x-show="editing && isEditable(f.name)">
 <template x-if="f.kind === 'code'">
                     <select x-model="draft.sanction[f.name]" :aria-label="f.label">
                       <option value="">—</option>
@@ -111,15 +116,73 @@
                   </template>
                   <template x-if="f.kind === 'long'"><textarea x-model="draft.sanction[f.name]" :aria-label="f.label" rows="2" :maxlength="f.length"></textarea></template>
                   <template x-if="f.kind === 'text'"><input type="text" x-model="draft.sanction[f.name]" :aria-label="f.label" :maxlength="f.length" :size="boxSize(f, 40)"></template>
-                  <small class="field-msg" x-show="fieldIssue('sanction', f.name, null)" x-text="fieldIssue('sanction', f.name, null)"></small>
-                </dd></div></template>
-            </dl>
+                    <small class="field-msg" x-show="fieldIssue('sanction', f.name, null)" x-text="fieldIssue('sanction', f.name, null)"></small>
+                  </div>
+                </div>
+              </template>
+            </div></div>
           </div>
-        </div>
+        </template>
         <template x-for="tb in t.tables" :key="tb.list">
           <div class="panel flush" x-show="!isEmpty(t) || editing">
             <div class="panel-head"><h2 x-text="`${tb.title} (${rowsOf(tb).length})`"></h2></div>
-            <template x-if="editing && !tb.readonly">
+            <template x-if="tb.cards">
+              <div class="cards">
+                <template x-for="(r, n) in cardRows(tb)" :key="`${tb.list}-${r.seq ?? n}`">
+                  <div class="card" :class="editing && cardIssues(tb, n + 1) && 'card-invalid'">
+                    <div class="card-head">
+                      <button class="linkish card-toggle" @click="toggleCard(tb, n)" :aria-expanded="isOpen(tb, n)">
+                        <strong x-text="`${n + 1} · ${cardTitle(tb, r)}`"></strong></button>
+                      <span class="muted" x-text="cardSummary(tb, r)"></span>
+                      <span class="pill ok" x-show="editing && !cardIssues(tb, n + 1)">Complete</span>
+                      <span class="pill bad" x-show="editing && cardIssues(tb, n + 1)" x-text="`${cardIssues(tb, n + 1)} to fix`"></span>
+                      <span class="spacer"></span>
+                      <button class="linkish" x-show="editing && !tb.readonly" @click="removeRow(tb, r)">Remove</button>
+                    </div>
+                    <div class="card-body" x-show="isOpen(tb, n)">
+                      <template x-for="g in columnGroups(tb)" :key="g.title">
+                        <div>
+                          <p class="group-title" x-show="g.title" x-text="g.title"></p>
+                          <div class="field-grid four">
+                            <template x-for="c in g.columns" :key="c.name">
+                              <div class="field" :class="editing && fieldSeverity(tb.list, c.name, n + 1) === 'ERROR' && 'invalid'">
+                                <div class="field-label" :title="c.header ? `Workbook: ${c.header}` : ''"><span x-text="c.label"></span><span class="req" x-show="editing && isRequired(tb.list, c.name)" aria-label="required"> *</span></div>
+                                <div class="field-value" x-show="!editing || tb.readonly" x-text="show(c, r[c.name]) || '—'"></div>
+                                <div class="field-input" x-show="editing && !tb.readonly">
+                  <template x-if="c.kind === 'code'">
+                    <select x-model="r[c.name]" :aria-label="c.label">
+                      <option value="">—</option>
+                      <template x-for="[k, label] in options(c, r[c.name])" :key="k">
+                        <option :value="k" x-text="label" :selected="String(r[c.name]) === k"></option>
+                      </template>
+                    </select>
+                  </template>
+                  <template x-if="c.kind === 'date'"><input type="date" x-model="r[c.name]" :aria-label="c.label"></template>
+                  <template x-if="c.kind === 'boolean'">
+                    <label class="switch"><input type="checkbox" x-model="r[c.name]" :aria-label="c.label"><span x-text="r[c.name] ? 'Yes' : 'No'"></span></label>
+                  </template>
+                  <template x-if="c.kind === 'number'"><input type="number" step="any" x-model="r[c.name]" :aria-label="c.label" class="num"></template>
+                  <template x-if="c.kind === 'amount'">
+                    <span class="amount"><input type="text" inputmode="decimal" x-model="r[c.name]" :aria-label="c.label" class="num">
+                      <small class="muted" x-text="amountHint(r[c.name])"></small></span>
+                  </template>
+                  <template x-if="c.kind === 'long'"><textarea x-model="r[c.name]" :aria-label="c.label" rows="2" :maxlength="c.length"></textarea></template>
+                  <template x-if="c.kind === 'text'"><input type="text" x-model="r[c.name]" :aria-label="c.label" :maxlength="c.length" :size="boxSize(c, 14)"></template>
+                                  <small class="field-msg" x-show="fieldIssue(tb.list, c.name, n + 1)" x-text="fieldIssue(tb.list, c.name, n + 1)"></small>
+                                </div>
+                              </div>
+                            </template>
+                          </div>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+                </template>
+                <div class="panel-body" x-show="!editing && !rowsOf(tb).length"><span class="muted">No rows in the upload.</span></div>
+                <div class="panel-body" x-show="editing && !tb.readonly"><button class="secondary" @click="addRow(tb); openCard(tb, editRows(tb).length - 1)" x-text="`+ Add ${cardNoun(tb)}`"></button></div>
+              </div>
+            </template>
+            <template x-if="editing && !tb.readonly && !tb.cards">
               <div>
                 <div class="table-wrap"><table>
                   <thead><tr><template x-for="c in tb.columns" :key="c.name"><th :title="c.header ? `Workbook: ${c.header}` : ''"><span x-text="c.label"></span><span class="req" x-show="isRequired(tb.list, c.name)" aria-label="required"> *</span></th></template><th></th></tr></thead>
@@ -158,11 +221,11 @@
                 <div class="panel-body"><button class="secondary" @click="addRow(tb)">Add a row</button></div>
               </div>
             </template>
-            <div class="panel-body muted" x-show="(!editing || tb.readonly) && !rowsOf(tb).length">No rows in the upload.</div>
+            <div class="panel-body muted" x-show="!tb.cards && (!editing || tb.readonly) && !rowsOf(tb).length">No rows in the upload.</div>
             <p class="hint panel-body" x-show="editing && tb.readonly && rowsOf(tb).length">Read only. Copy each row into
               the Security list above (into a row, or as a new row); the NeSL file reads the Security list once a row there
               has a NeSL Security type.</p>
-            <div class="table-wrap" x-show="(!editing || tb.readonly) && rowsOf(tb).length"><table>
+            <div class="table-wrap" x-show="!tb.cards && (!editing || tb.readonly) && rowsOf(tb).length"><table>
               <thead><tr><template x-for="c in columnsOf(tb)" :key="c.name"><th x-text="c.label" :title="c.header ? `Workbook: ${c.header}` : ''"></th></template>
                 <th x-show="editing && tb.list === 'nesl_securities'">Copy into the Security list</th></tr></thead>
               <tbody>

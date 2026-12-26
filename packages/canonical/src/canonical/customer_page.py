@@ -83,6 +83,9 @@ class TableLayout:
     title: str
     columns: tuple[Field, ...]
     readonly: bool = False  # shown, never edited in the LOS (old NeSL_Security rows, owner 2026-12-25 #238)
+    cards: bool = False  # a card per row, its fields in groups (wide lists, owner 2026-12-26)
+    summary: tuple[str, ...] = ()  # the columns a card's header shows
+    groups: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (title, columns): how the form groups the fields
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,7 @@ class Tab:
     fields: tuple[Field, ...]
     tables: tuple[TableLayout, ...]
     panel: str | None = None  # a part of the page shown on the tab too (documents)
+    groups: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (title, fields): how the form groups the tab's fields
 
 
 @dataclass(frozen=True)
@@ -104,8 +108,13 @@ class PageLayout:
         return {f.code_list for f in fields if f.code_list}
 
     def as_json(self) -> dict[str, Any]:
+        def groups(g: tuple[tuple[str, tuple[str, ...]], ...]) -> list[dict[str, Any]]:
+            return [{"title": title, "names": list(names)} for title, names in g]
+
         return {"tabs": [{"title": t.title, "sheet": t.sheet, "panel": t.panel, "fields": [f.as_json() for f in t.fields],
-                          "tables": [{"list": tb.list, "title": tb.title, "readonly": tb.readonly,
+                          "groups": groups(t.groups),
+                          "tables": [{"list": tb.list, "title": tb.title, "readonly": tb.readonly, "cards": tb.cards,
+                                      "summary": list(tb.summary), "groups": groups(tb.groups),
                                       "columns": [c.as_json() for c in tb.columns]}
                                      for tb in t.tables]} for t in self.tabs]}  # fmt: skip
 
@@ -142,6 +151,21 @@ def _field(name: str, raw: Any, headers: set[str], where: str, column: Any) -> F
     )
 
 
+def _groups(raw: Any, names: list[str], where: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """{title: [field, ...]}: each a field shown here, once."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, dict) or not all(isinstance(v, list) for v in raw.values()):
+        raise SpecError(f"{where}: groups must map a title to a list of fields")
+    seen: set[str] = set()
+    for title, fields in raw.items():
+        bad = [f for f in fields if f not in names or f in seen]
+        if bad:
+            raise SpecError(f"{where}: group {title}: {bad} not a field shown here, or in two groups")
+        seen.update(fields)
+    return tuple((str(t), tuple(str(f) for f in fs)) for t, fs in raw.items())
+
+
 def parse(data: Any, submission_type: str) -> PageLayout:
     where = f"{submission_type} customer_page.yaml"
     sheets = {s.sheet: {normalise_header(h) for h in s.columns.values()} for s in load_spec(submission_type).sheets}
@@ -151,7 +175,7 @@ def parse(data: Any, submission_type: str) -> PageLayout:
     tabs = []
     for i, raw in enumerate(data["tabs"]):
         if not isinstance(raw, dict) or not {"title", "sheet"} <= set(raw) <= {"title", "sheet", "fields", "tables",
-                                                                               "panel"}:  # fmt: skip
+                                                                               "panel", "groups"}:  # fmt: skip
             raise SpecError(f"{where}: tab #{i + 1} needs title and sheet, and may have fields, tables and panel")
         title, sheet = str(raw["title"]), str(raw["sheet"])
         if sheet and sheet not in sheets:  # "" = a tab of LOS fields with no workbook sheet: labels only
@@ -164,7 +188,8 @@ def parse(data: Any, submission_type: str) -> PageLayout:
             fields.append(_field(name, f, sheets.get(sheet, set()), at, dm_sanction.c[name]))
         tables = []
         for t in raw.get("tables") or []:
-            if (not isinstance(t, dict) or not {"list", "title", "columns"} <= set(t) <= {"list", "title", "columns", "readonly"}
+            if (not isinstance(t, dict) or not {"list", "title", "columns"} <= set(t)
+                    <= {"list", "title", "columns", "readonly", "cards", "summary", "groups"}
                     or t["list"] not in LISTS):  # fmt: skip
                 raise SpecError(f"{at}: each table needs list (one of {sorted(LISTS)}), title and columns (readonly)")
             cols = set(LISTS[t["list"]].c.keys())
@@ -175,11 +200,18 @@ def parse(data: Any, submission_type: str) -> PageLayout:
                 _field(c, v, sheets.get(sheet, set()), f"{at}: {t['list']}", LISTS[t["list"]].c[c])
                 for c, v in t["columns"].items()
             )
-            tables.append(TableLayout(str(t["list"]), str(t["title"]), columns, bool(t.get("readonly"))))
+            names = [c.name for c in columns]
+            summary = tuple(str(x) for x in t.get("summary") or [])
+            if any(x not in names for x in summary):
+                raise SpecError(f"{at}: {t['list']}: summary names a field not shown")
+            tables.append(TableLayout(str(t["list"]), str(t["title"]), columns, bool(t.get("readonly")),
+                                      bool(t.get("cards")), summary,
+                                      _groups(t.get("groups"), names, f"{at}: {t['list']}")))  # fmt: skip
         panel = raw.get("panel")
         if panel not in (None, "documents"):
             raise SpecError(f"{at}: panel must be documents")
-        tabs.append(Tab(title, sheet, tuple(fields), tuple(tables), panel))
+        tabs.append(Tab(title, sheet, tuple(fields), tuple(tables), panel,
+                        _groups(raw.get("groups"), [f.name for f in fields], at)))  # fmt: skip
     return PageLayout(submission_type, tuple(tabs))
 
 

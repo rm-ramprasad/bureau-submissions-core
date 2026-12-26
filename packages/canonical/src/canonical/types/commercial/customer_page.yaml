@@ -7,6 +7,11 @@ tabs:
 # Owner 2026-12-26: the sanction and its terms, fees, conditions and existing facilities go together on one tab
 - title: Sanction & terms
   sheet: Sanction
+  groups:
+    Sanction: [sanction_reference_number, account_type, payment_frequency]
+    Contact: [contact_person_name, creditor_rm_email]
+    NeSL: [nesl_indicator, nesl_debt_subtype, last_acknowledgement_date]
+    Suit filed: [suit_filed_status, suit_reference, suit_amount, suit_date]
   fields:
     sanction_reference_number: Sanction Reference Number
     account_type: {header: Credit Type (Name), code_list: account_type}
@@ -23,6 +28,14 @@ tabs:
   tables:
   - list: terms
     title: Terms as sanctioned
+    cards: true
+    summary: [facility_name, sanctioned_amount, sanction_date]
+    groups:
+      Facility: [sanction_date, loan_type, facility_name, loan_purpose, sanctioned_amount]
+      Interest and repayment: [interest_rate, interest_type, tenor_months, emi_count, emi_amount, repayment_terms,
+                               repayment_commencement, disbursal_schedule]
+      Charges: [prepayment_charges, delayed_payment_charges, travel_visit_charges, overdue_interest]
+      Execution: [place_of_execution, jurisdiction, agreement_date, execution_date]
     columns:
       sanction_date: {label: Sanction date}
       loan_type: {label: Loan type}
@@ -72,6 +85,12 @@ tabs:
       as_of_date: {label: As of}
 - title: Borrower (BS)
   sheet: BS
+  groups:
+    Identity: [full_name, short_name, legal_constitution, incorporation_date]
+    Business: [business_category, industry_type, activity_class_1, activity_class_2, activity_class_3, hsn_code,
+               sales_amount, sales_year, employee_count]
+    Branch: [branch_code, previous_branch_code]
+    Credit rating: [credit_rating, rating_agency, rating_date, rating_expiry_date]
   fields:
     full_name: Borrower‟s Name
     short_name: Borrower Short Name
@@ -132,6 +151,16 @@ tabs:
   tables:
   - list: relationships
     title: Related parties
+    cards: true
+    summary: [full_name, related_type, pan]
+    groups:
+      Relationship: [relationship_type, control_percentage]
+      Identity: [related_type, full_name, name_prefix, gender, birth_date, incorporation_date, business_category,
+                 industry_type]
+      IDs: [pan, voter_id, passport, driving_licence, aadhaar, ration_card, company_registration, cin, din, tin,
+            service_tax]
+      Address: [address_line_1, address_line_2, address_line_3, city, district, state_code, pin_code, country]
+      Contact: [mobile, telephone_area_code, telephone, fax_area_code, fax]
     columns:
       relationship_type: {header: Relationship (Name), code_list: relationship_type}
       related_type: {header: Related Type (Name), code_list: related_type}
@@ -172,6 +201,17 @@ tabs:
   tables:
   - list: guarantors
     title: Guarantors
+    cards: true
+    summary: [full_name, related_type, pan]
+    groups:
+      Identity: [related_type, full_name, name_prefix, gender, birth_date, incorporation_date, business_category,
+                 industry_type]
+      IDs: [pan, voter_id, passport, driving_licence, aadhaar, ration_card, company_registration, cin, din, tin,
+            service_tax]
+      Address: [address_line_1, address_line_2, address_line_3, city, district, state_code, pin_code, country]
+      Contact: [mobile, telephone_area_code, telephone, fax_area_code, fax, email]
+      For the documents (LOS): [relative_type, relative_name, designation, legal_constitution, relationship_to_borrower,
+                                guarantee_amount, board_resolution_date]
     columns:
       related_type: {header: Guarantor Type (Name), code_list: related_type}
       full_name: Full Name
@@ -221,6 +261,13 @@ tabs:
   tables:
   - list: securities
     title: Security
+    cards: true
+    summary: [description, security_classification, security_value]
+    groups:
+      Value: [security_value, currency, valuation_date, security_classification]
+      Type and charge: [security_type, security_type_text, charge_type, charge_created_date]
+      Asset: [asset_type, asset_id, location, description, document_description]
+      Registration: [roc_charge_id, cersai_id, remarks]
     columns:
       security_value: Value of Security
       currency: Currency Type
