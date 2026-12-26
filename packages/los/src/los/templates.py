@@ -55,6 +55,9 @@ def inspect(data: bytes) -> Inspection:
                             "Check every {{ … }} and {% … %} is closed.") from exc  # fmt: skip
     except Exception as exc:  # a damaged or non-Word zip
         raise TemplateError("This file could not be read as a Word document (.docx).") from exc
+    if not used:
+        raise TemplateError("This file has no placeholders, so every document made from it would be the same. It looks "
+                            "like a filled-in document; upload the template, with {{ … }} placeholders, instead.")  # fmt: skip
     unknown = sorted(set(used) - known_names())
     if unknown:
         raise TemplateError("Unknown placeholder(s): " + ", ".join(unknown)
