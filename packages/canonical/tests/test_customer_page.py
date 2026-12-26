@@ -90,3 +90,28 @@ def test_each_field_has_its_input_kind():
     assert terms["interest_rate"].kind == "number" and fees["gst_extra"].kind == "boolean"
     assert (fields["branch_code"].kind, fields["branch_code"].length) == ("text", 20)
     assert terms["repayment_terms"].kind == "long"
+
+
+def test_fields_in_groups_and_wide_lists_as_cards():
+    """Owner 2026-12-26 (form 3/4): grouped fields; Security, Guarantors, Related parties and Terms as cards."""
+    layout = load_layout("COMMERCIAL")
+    borrower = next(t for t in layout.tabs if t.title.startswith("Borrower"))
+    assert [g[0] for g in borrower.groups] == ["Identity", "Business", "Branch", "Credit rating"]
+    tables = {tb.list: tb for t in layout.tabs for tb in t.tables}
+    assert {n for n, tb in tables.items() if tb.cards} == {"securities", "guarantors", "relationships", "terms"}
+    assert tables["securities"].summary == ("description", "security_classification", "security_value")
+    grouped = [c for _, cs in tables["securities"].groups for c in cs]
+    assert sorted(grouped) == sorted(c.name for c in tables["securities"].columns)  # every field in a group
+    assert layout.as_json()["tabs"][0]["groups"][0] == {"title": "Sanction", "names": [
+        "sanction_reference_number", "account_type", "payment_frequency"]}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("groups", "message"),
+    [({"A": ["no_field"]}, "not a field shown here"), ({"A": ["full_name"], "B": ["full_name"]}, "in two groups"),
+     (["full_name"], "groups must map")],
+)  # fmt: skip
+def test_wrong_groups_are_refused(groups, message):
+    tab = {"title": "X", "sheet": "BS", "fields": {"full_name": "Borrower‟s Name"}, "groups": groups}
+    with pytest.raises(SpecError, match=message):
+        parse({"tabs": [tab]}, "COMMERCIAL")

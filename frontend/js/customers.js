@@ -177,6 +177,59 @@ document.addEventListener("alpine:init", () => {
       const c = this.changes();
       return Object.keys(c.sanction).length + Object.keys(c.lists).length;
     },
+    // owner 2026-12-26 (form 3/4): fields in groups, wide lists as cards, required progress in the top bar
+    fieldGroups(t) {
+      const by = Object.fromEntries(t.fields.map((f) => [f.name, f]));
+      if (!t.groups?.length) return [{ title: "", fields: t.fields }];
+      const used = new Set(t.groups.flatMap((g) => g.names));
+      const out = t.groups.map((g) => ({ title: g.title, fields: g.names.map((n) => by[n]).filter(Boolean) }));
+      const rest = t.fields.filter((f) => !used.has(f.name));
+      return rest.length ? [...out, { title: "Other", fields: rest }] : out;
+    },
+    columnGroups(tb) {
+      const by = Object.fromEntries(tb.columns.map((c) => [c.name, c]));
+      if (!tb.groups?.length) return [{ title: "", columns: tb.columns }];
+      const used = new Set(tb.groups.flatMap((g) => g.names));
+      const out = tb.groups.map((g) => ({ title: g.title, columns: g.names.map((n) => by[n]).filter(Boolean) }));
+      const rest = tb.columns.filter((c) => !used.has(c.name));
+      return rest.length ? [...out, { title: "Other", columns: rest }] : out;
+    },
+    cardRows(tb) { return this.editing && !tb.readonly ? this.editRows(tb) : this.rowsOf(tb); },
+    cardNoun(tb) { return { securities: "a security", guarantors: "a guarantor", relationships: "a related party", terms: "terms" }[tb.list] || "a row"; },
+    cardTitle(tb, r) {
+      const first = tb.summary?.[0], c = tb.columns.find((x) => x.name === first);
+      return (c && this.show(c, r[first])) || "New";
+    },
+    cardSummary(tb, r) {
+      return (tb.summary || []).slice(1).map((n) => this.show(tb.columns.find((c) => c.name === n) || {}, r[n]))
+        .filter(Boolean).join(" · ");
+    },
+    cardIssues(tb, row) {
+      return (this.issues?.issues || []).filter((x) => x.severity === "ERROR" && x.list === tb.list && x.row === row)
+        .reduce((sum, x) => sum + Math.max(1, x.columns.length), 0);
+    },
+    openCards: {},
+    isOpen(tb, n) {
+      const key = `${tb.list}-${n}`;
+      if (key in this.openCards) return this.openCards[key];
+      return !this.editing ? this.rowsOf(tb).length <= 2 : true;  // a long list reads collapsed
+    },
+    toggleCard(tb, n) { this.openCards = { ...this.openCards, [`${tb.list}-${n}`]: !this.isOpen(tb, n) }; },
+    openCard(tb, n) { this.openCards = { ...this.openCards, [`${tb.list}-${n}`]: true }; },
+    requiredPairs() {
+      if (!this.draft || !this.los?.required) return [];
+      const out = [];
+      for (const [list, names] of Object.entries(this.los.required)) {
+        if (list === "sanction") { for (const n of names) out.push(this.draft.sanction[n]); continue; }
+        const rows = this.draft.lists[list];
+        if (!rows) continue;
+        const own = HOLDER_LISTS.has(list) ? rows.filter((r) => r.holder_seq === 0) : rows;
+        for (const r of own) for (const n of names) out.push(r[n]);
+      }
+      return out;
+    },
+    requiredTotal() { return this.requiredPairs().length; },
+    requiredFilled() { return this.requiredPairs().filter((v) => !blank(norm(v))).length; },
     // owner 2026-12-26 (form 2/4): required marks, each problem under its field, a count on each tab
     isRequired(list, name) { return !!this.los?.required?.[list]?.includes(name); },
     fieldIssue(list, name, row) {
