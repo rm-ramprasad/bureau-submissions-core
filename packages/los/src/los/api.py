@@ -186,7 +186,7 @@ def edit_form(sanction_id: int) -> Any:
     return jsonify(
         sanction_id=sanction_id, sanction_reference_number=sanction["sanction_reference_number"],
         status=sanction["status"], row_version=sanction["row_version"], editable=reason is None, reason=reason,
-        pending=pending[0] if pending else None, fields=changes.editable_fields(),
+        pending=pending[0] if pending else None, fields=changes.editable_fields(), required=entry_checks.required_fields(NEW_SANCTION_TYPE),
         roles=sorted(UserRepository(svc().engine).roles(current_user())),
     )  # fmt: skip
 
@@ -265,7 +265,7 @@ def new_sanction_form() -> Any:
     return jsonify(
         submission_type=NEW_SANCTION_TYPE, layout=layout.as_json(),
         codes=_code_labels(svc().engine, NEW_SANCTION_TYPE, layout.code_lists()),
-        fields=changes.editable_fields(), roles=roles, editable=CREDIT_MAKER in roles, tenant_id=tenant_id,
+        fields=changes.editable_fields(), required=entry_checks.required_fields(NEW_SANCTION_TYPE), roles=roles, editable=CREDIT_MAKER in roles, tenant_id=tenant_id,
         reason=None if CREDIT_MAKER in roles else "You need the Credit maker role (Admin settings, Credit roles).",
     )  # fmt: skip
 
