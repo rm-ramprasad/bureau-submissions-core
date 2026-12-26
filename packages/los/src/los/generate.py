@@ -21,6 +21,8 @@ from sqlalchemy.engine import Connection
 from canonical.master.tables import dm_sanction, los_document, los_template
 from los import documents
 
+CORPORATE = "Corporate"  # a template made per guarantor is made for each corporate guarantor (owner 2026-12-25)
+
 
 class DocumentError(ValueError):
     """A document that cannot be made; the message says why, in plain words."""
@@ -51,18 +53,38 @@ def make(conn: Connection, template: dict[str, Any], template_file: bytes, sanct
          guarantor_number: int | None, *, today: datetime) -> Made:  # fmt: skip
     """Fill a template for one sanction. A per-guarantor template needs one of the sanction's guarantors."""
     values = documents.document_data(conn, sanction_id, today=today.date(), guarantor_number=guarantor_number)
-    numbers = [g["number"] for g in values["guarantors"]]
+    numbers = corporate_numbers(values)
     if template["per_guarantor"]:
         if not numbers:
-            raise DocumentError(f"{template['name']} is made per guarantor, and this sanction has no guarantors.")
+            raise DocumentError(f"{template['name']} is made for each corporate guarantor, and this sanction has none.")
         if guarantor_number is None or str(guarantor_number) not in numbers:
-            raise DocumentError(f"Choose the guarantor for {template['name']} (1 to {len(numbers)}).")
+            raise DocumentError(f"Choose the corporate guarantor for {template['name']} ({', '.join(numbers)}).")
     else:
         guarantor_number = None
     ref = str(values.get("sanction_reference_number") or sanction_id)
     who = f"_G{guarantor_number}" if guarantor_number else ""
     file_name = f"{_safe(template['name'])}_{_safe(ref)}{who}_{today:%Y%m%d%H%M%S}.docx"
     return Made(render(template_file, values), file_name, values)
+
+
+def corporate_numbers(values: dict[str, Any]) -> list[str]:
+    """The numbers of the sanction's corporate guarantors (as on the Guarantors tab, 1, 2 ...)."""
+    return [g["number"] for g in values["guarantors"] if g["kind"] == CORPORATE]
+
+
+def bundle(files: list[tuple[str, bytes]]) -> bytes:
+    """One zip of documents; a name used twice gets a number."""
+    import zipfile
+
+    out, seen = io.BytesIO(), set()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files:
+            base, n = name, 2
+            while name in seen:
+                name, n = base.replace(".docx", f"_{n}.docx"), n + 1
+            seen.add(name)
+            z.writestr(name, data)
+    return out.getvalue()
 
 
 def record(conn: Connection, *, tenant_id: str, sanction_id: int, template_id: int, guarantor_number: int | None,

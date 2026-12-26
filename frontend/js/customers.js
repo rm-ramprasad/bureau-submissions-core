@@ -194,6 +194,17 @@ document.addEventListener("alpine:init", () => {
         if (made) await this.downloadDocument(made);
       } catch (e) { App.error(e); } finally { this.docBusy = false; }
     },
+    async makeAll() {
+      this.docBusy = true;
+      try {
+        const out = await Api.post(`/los/sanctions/${F.param("id")}/documents/all`, {});
+        App.flash(out.message);
+        await this.showDocuments();
+        if (out.document_ids.length) {
+          await Api.download(`/los/sanctions/${F.param("id")}/documents/zip`, { ids: out.document_ids.join(",") });
+        }
+      } catch (e) { App.error(e); } finally { this.docBusy = false; }
+    },
     async downloadDocument(d) {
       try { await Api.download(`/los/documents/${d.document_id}/file`); } catch (e) { App.error(e); }
     },
