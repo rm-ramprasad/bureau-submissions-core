@@ -155,7 +155,7 @@ def test_a_maker_creates_a_sanction_and_a_checker_approves_it(setup, engine):
     maker, checker = make_api().as_user("priya"), make_api().as_user("ravi")
     status, form = maker.get("/los/new-sanction")
     assert status == 200 and form["editable"] and form["submission_type"] == "COMMERCIAL"
-    assert form["layout"]["tabs"][-1]["title"] == "Terms & documents (LOS)"
+    assert form["layout"]["tabs"][-1]["title"] == "Documents"
 
     new = {"sanction": {"full_name": "Zenith Foods Pvt Ltd", "sanction_reference_number": "ignored",
                         "legal_constitution": "HUF"},

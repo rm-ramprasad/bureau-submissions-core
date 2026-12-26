@@ -135,8 +135,8 @@ def test_the_record_comes_with_its_workbook_layout_and_code_labels(api, saved):
     assert [t["title"] for t in body["layout"]["tabs"]] == ["Borrower", "Co-borrowers & guarantors"]
     borrower = body["layout"]["tabs"][0]
     gender = next(f for f in borrower["fields"] if f["name"] == "gender")
-    assert gender == {"name": "gender", "label": "Gender (Name)", "from_sheet": True, "code_list": "gender",
-                      "values": {}}  # fmt: skip
+    assert gender == {"name": "gender", "label": "Gender", "from_sheet": True, "code_list": "gender", "values": {},
+                      "header": "Gender (Name)", "kind": "code", "length": None}  # fmt: skip
     ids = next(t for t in borrower["tables"] if t["list"] == "identifiers")
     assert ids["columns"][0]["values"]["PAN"] == "Income Tax ID Number"
     assert body["codes"]["gender"] == {"FEMALE": "Female (1)"}  # this type's label, not commercial's

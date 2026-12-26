@@ -174,7 +174,7 @@ def same_borrower(bind: Engine | Connection, tenant_id: str, submission_type: st
         for f in fields:
             values = {r["sanction_id"]: _text(r[f.name]) for r in rs}
             if _differs(values):
-                group.differences.append(Difference("BS", "Borrower", f.label, f.name, f.code_list, values))
+                group.differences.append(Difference("BS", "Borrower", f.header or f.label, f.name, f.code_list, values))
         for kind in sorted({k for r in rs for k in other_ids[r["sanction_id"]]}):
             values = {r["sanction_id"]: ", ".join(sorted(other_ids[r["sanction_id"]].get(kind, ()))) for r in rs}
             if _differs(values):
@@ -193,7 +193,12 @@ def same_borrower(bind: Engine | Connection, tenant_id: str, submission_type: st
                 if _differs(values):
                     group.differences.append(
                         Difference(
-                            "AS", f"Address: {category or '(no type)'}", col.label, col.name, col.code_list, values
+                            "AS",
+                            f"Address: {category or '(no type)'}",
+                            col.header or col.label,
+                            col.name,
+                            col.code_list,
+                            values,
                         )
                     )
         for sheet, area, label in RELATED_LISTS:
