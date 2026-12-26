@@ -303,3 +303,17 @@ def test_an_upload_keeps_its_hands_off_a_sanction_kept_by_the_los(eng):
     kept = [i for i in res.items if i["code"] == "KEPT_BY_LOS"]
     assert [i["sanction_reference_number"] for i in kept] == ["SR/1"] and "Sanctions page" in kept[0]["message"]
     assert _sanction(eng, "SR9") is not None  # the rest of the upload is saved
+
+
+def test_a_los_security_row_holds_both_sections_and_defaults_to_inr(eng):
+    """Owner 2026-12-25 (#237): one security list in the LOS; its rows are marked LOS, currency INR when blank."""
+    new = [{"seq": 1, "security_value": "5000", "security_type": "PROPERTY", "security_classification": "PRIMARY",
+            "security_type_text": "Immovable Property", "security_category": "PRIMARY", "asset_id": "SY-12",
+            "location": "Chennai"},
+           {"seq": 2, "security_value": "10", "currency": "USD", "security_source": "SS"}]  # fmt: skip
+    rid = propose(eng, T, "SR/1", "CHANGE", {"lists": {"dm_sanction_security": new}}, MAKER, now=NOW)
+    approve(eng, rid, CHECKER, now=NOW)
+    with eng.connect() as conn:
+        rows = conn.execute(select(dm_sanction_security).order_by(dm_sanction_security.c.seq)).mappings().all()
+    assert [(r["security_source"], r["currency"], r["security_type_text"], r["location"]) for r in rows] == [
+        ("LOS", "INR", "Immovable Property", "Chennai"), ("LOS", "USD", None, None)]  # fmt: skip

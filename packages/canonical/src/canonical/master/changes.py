@@ -46,6 +46,7 @@ from canonical.master.tables import (
     CHANGE_EDIT,
     CHANGE_KINDS,
     CHANGE_NEW,
+    DEFAULT_CURRENCY,
     HOLDER_LISTS,
     LOS_LISTS,
     REQUEST_APPROVED,
@@ -55,9 +56,11 @@ from canonical.master.tables import (
     SANCTION_APPROVED,
     SANCTION_CANCELLED,
     SANCTION_LISTS,
+    SECURITY_SOURCE_LOS,
     dm_change_log,
     dm_sanction,
     dm_sanction_holder,
+    dm_sanction_security,
     los_change_request,
 )
 
@@ -155,6 +158,9 @@ def _list_rows(name: str, rows: Any) -> list[dict[str, Any]]:
         if any(row.get(k) is None for k in keys):
             raise ChangeError(f"{name}: every row needs {' and '.join(keys)}")
         typed = {k: _typed(table.c[k], row.get(k)) for k in allowed}
+        if name == dm_sanction_security.name:  # one row = the SS and the NeSL fields of one security (#237)
+            typed["security_source"] = SECURITY_SOURCE_LOS
+            typed["currency"] = typed.get("currency") or DEFAULT_CURRENCY
         key = tuple(typed[k] for k in keys)
         if key in seen:
             raise ChangeError(f"{name}: {', '.join(keys)} {key} appears twice")

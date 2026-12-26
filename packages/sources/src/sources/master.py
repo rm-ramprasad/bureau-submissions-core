@@ -36,6 +36,7 @@ from sqlalchemy import (
     and_,
     case,
     cast,
+    exists,
     extract,
     func,
     literal,
@@ -44,6 +45,7 @@ from sqlalchemy import (
     or_,
     select,
     true,
+    union_all,
 )
 from sqlalchemy.sql import operators
 
@@ -51,6 +53,7 @@ from canonical.db import SCHEMA
 from canonical.master.tables import (
     HOLDER_LISTS,
     SANCTION_APPROVED,
+    SECURITY_SOURCE_LOS,
     dm_sanction,
     dm_sanction_account,
     dm_sanction_cheque,
@@ -107,6 +110,24 @@ NESL_SECURITY_MAP = {
     "security_type_text": "security_type", "security_category": "security_category", "asset_id": "asset_id",
     "description": "description", "roc_charge_id": "roc_charge_id", "cersai_id": "cersai_id", "remarks": "remarks",
 }  # fmt: skip
+
+
+def los_nesl_security(table: Any) -> ColumnElement[bool]:
+    """A security row the LOS wrote with NeSL fields (owner 2026-12-25, #237: one security list in the LOS)."""
+    return and_(table.c.security_source == SECURITY_SOURCE_LOS, table.c.security_type_text.is_not(None))
+
+
+def nesl_security_rows() -> FromClause:
+    """The NeSL securities of every sanction, with the dm_sanction_nesl_security columns: a sanction's LOS security
+    rows that carry NeSL fields when it has any, else its NeSL_Security rows from the uploads."""
+    ls, ns = dm_sanction_security, dm_sanction_nesl_security
+    names = [n for n in NESL_SECURITY_MAP.values()]
+    from_los = select(ls.c.sanction_id, ls.c.seq,
+                      *((ls.c.security_type_text if n == "security_type" else ls.c[n]).label(n) for n in names)
+                      ).where(los_nesl_security(ls))  # fmt: skip
+    has_los = exists(select(ls.c.sanction_id).where(ls.c.sanction_id == ns.c.sanction_id, los_nesl_security(ls)))
+    from_upload = select(ns.c.sanction_id, ns.c.seq, *(ns.c[n] for n in names)).where(~has_los)
+    return union_all(from_los, from_upload).subquery("nesl_security")
 
 
 # The run's parameters, left in the SQL text for run_extract to bind (every other value is written into the SQL)
@@ -291,7 +312,7 @@ class _Builder:
     def per_account(
         self,
         entity: str,
-        table: Table,
+        table: FromClause,
         *order: str,
         source: dict[str, str] | None = None,
         constants: dict[str, str] | None = None,
@@ -386,7 +407,7 @@ class _Builder:
         if self.sel.guarantors:
             out["guarantor"] = self.per_account("guarantor", dm_sanction_guarantor, "related_key", "seq")
         if self.sel.nesl:  # owner 2026-12-06, option 1: one security entity, the rows of each sheet kept apart
-            out["security"] = self.per_account("security", dm_sanction_nesl_security, "seq", source=NESL_SECURITY_MAP,
+            out["security"] = self.per_account("security", nesl_security_rows(), "seq", source=NESL_SECURITY_MAP,
                                                constants={"security_source": "NESL_SECURITY"})  # fmt: skip
             return out
         out["security"] = self.per_account("security", dm_sanction_security, "seq")  # SS rows: security_source blank
