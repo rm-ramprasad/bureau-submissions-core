@@ -177,6 +177,39 @@ document.addEventListener("alpine:init", () => {
       const c = this.changes();
       return Object.keys(c.sanction).length + Object.keys(c.lists).length;
     },
+    // owner 2026-12-26 (form 2/4): required marks, each problem under its field, a count on each tab
+    isRequired(list, name) { return !!this.los?.required?.[list]?.includes(name); },
+    fieldIssue(list, name, row) {
+      const i = (this.issues?.issues || []).find((x) => x.list === list && x.columns.includes(name)
+        && (row === null ? x.row === null || x.row === undefined : x.row === row));
+      if (!i) return "";
+      return i.code === "LOS.SECURITY_INCOMPLETE" ? "Required" : i.message.replace(/^[^:]*:\s*/, "");
+    },
+    fieldSeverity(list, name, row) {
+      const i = (this.issues?.issues || []).find((x) => x.list === list && x.columns.includes(name)
+        && (row === null ? x.row === null || x.row === undefined : x.row === row));
+      return i ? i.severity : "";
+    },
+    tabIssues(t) {
+      const fields = new Set(t.fields.map((f) => f.name)), lists = new Set(t.tables.map((tb) => tb.list));
+      return (this.issues?.issues || []).filter((x) => x.severity === "ERROR" && (lists.has(x.list)
+        || (x.list === "sanction" && x.columns.some((c) => fields.has(c))))).length;
+    },
+    checkBody() {
+      if (this.creating) return { kind: "NEW", sanction_id: null, changes: this.changes(),
+                                  sanction_reference_number: (this.draft.sanction.sanction_reference_number || "").trim() };
+      return { kind: "CHANGE", sanction_id: Number(F.param("id")), changes: this.changes() };
+    },
+    // checks again as the maker leaves a field (quietly: the marks and counts update)
+    recheck() {
+      clearTimeout(this._recheck);
+      this._recheck = setTimeout(async () => {
+        if (!this.editing || this.sending) return;
+        const body = this.checkBody(), key = JSON.stringify(body);
+        if (key === this.issuesFor) return;
+        try { this.issues = await Api.post("/los/check", body); this.issuesFor = key; } catch { /* shown on Send */ }
+      }, 500);
+    },
     // L2-3: run the upload's checks first. Errors stop sending; warnings are shown, and a second click sends.
     async checked(body) {
       const key = JSON.stringify(body);

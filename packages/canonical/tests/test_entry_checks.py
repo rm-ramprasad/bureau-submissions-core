@@ -61,3 +61,20 @@ def test_every_field_of_a_security_is_filled():
     rows = [{**full, "seq": 1}, {**full, "seq": 2, "asset_id": "", "cersai_id": None}]
     issues = ec._security_complete("COMMERCIAL", {"sanction": {}, "lists": {"dm_sanction_security": rows}})
     assert [(i.severity, i.row, i.field) for i in issues] == [("ERROR", 2, "Asset ID, CERSAI Security Interest ID")]
+
+
+def test_an_issue_names_the_list_and_fields_the_form_shows_it_on():
+    """Owner 2026-12-26 (form 2/4): each problem is shown under its field."""
+    mapped = {"dob": _col("dob", "guarantors", "birth_date")}
+    after = {"sanction": {}, "lists": {"dm_sanction_guarantor": [{"seq": 1, "birth_date": None}]}}
+    (issue,) = _run(Check("REQ", "required", ("dob",), "block", "Needed"), after, mapped)
+    assert (issue.list, issue.columns, issue.row) == ("guarantors", ("birth_date",), 1)
+    assert issue.as_json()["columns"] == ["birth_date"]
+    rows = [{"seq": 1, "asset_id": None}]
+    (sec,) = ec._security_complete("COMMERCIAL", {"sanction": {}, "lists": {"dm_sanction_security": rows}})
+    assert sec.list == "securities" and "asset_id" in sec.columns and "currency" in sec.columns
+
+
+def test_the_required_fields_follow_the_blocking_rules_and_every_security_field():
+    req = ec.required_fields("COMMERCIAL")
+    assert "full_name" in req["sanction"] and len(req["securities"]) == 16

@@ -75,13 +75,13 @@
 
     <div class="segmented" style="margin-bottom: 16px; flex-wrap: wrap">
       <template x-for="(t, i) in tabs()" :key="t.title">
-        <a href="#" :class="tab === i && 'on'" @click.prevent="openTab(i)" x-text="t.title"></a>
+        <a href="#" :class="tab === i && 'on'" @click.prevent="openTab(i)"><span x-text="t.title"></span><span class="tab-count" x-show="editing && tabIssues(t)" x-text="tabIssues(t)" :aria-label="`${tabIssues(t)} problem(s)`"></span></a>
       </template>
       <a href="#" x-show="!creating" :class="tab === 'history' && 'on'" @click.prevent="showHistory()">History</a>
     </div>
 
     <template x-for="(t, i) in tabs()" :key="t.title">
-      <div x-show="tab === i">
+      <div x-show="tab === i" @focusout="editing && recheck()" @change="editing && recheck()">
         <p class="hint" x-show="t.sheet">Labels are the column headers of the workbook's
           <b x-text="t.sheet"></b> sheet; codes show as the workbook label with the code in brackets.</p>
         <div class="panel" x-show="isEmpty(t) && !editing"><div class="panel-body muted">No rows in the upload.</div></div>
@@ -89,9 +89,9 @@
           <div class="panel-body">
             <dl class="facts">
               <template x-for="f in t.fields" :key="f.name"><div style="display: contents">
-                <dt x-text="f.label" :title="f.header ? `Workbook: ${f.header}` : ''"></dt>
+                <dt :title="f.header ? `Workbook: ${f.header}` : ''"><span x-text="f.label"></span><span class="req" x-show="editing && isRequired('sanction', f.name)" aria-label="required"> *</span></dt>
                 <dd x-show="!editing || !isEditable(f.name)" x-text="show(f, d.sanction[f.name]) || '—'"></dd>
-                <dd x-show="editing && isEditable(f.name)">
+                <dd x-show="editing && isEditable(f.name)" :class="fieldSeverity('sanction', f.name, null) === 'ERROR' ? 'invalid' : fieldSeverity('sanction', f.name, null) && 'warned'">
 <template x-if="f.kind === 'code'">
                     <select x-model="draft.sanction[f.name]" :aria-label="f.label">
                       <option value="">—</option>
@@ -111,6 +111,7 @@
                   </template>
                   <template x-if="f.kind === 'long'"><textarea x-model="draft.sanction[f.name]" :aria-label="f.label" rows="2" :maxlength="f.length"></textarea></template>
                   <template x-if="f.kind === 'text'"><input type="text" x-model="draft.sanction[f.name]" :aria-label="f.label" :maxlength="f.length" :size="boxSize(f, 40)"></template>
+                  <small class="field-msg" x-show="fieldIssue('sanction', f.name, null)" x-text="fieldIssue('sanction', f.name, null)"></small>
                 </dd></div></template>
             </dl>
           </div>
@@ -121,12 +122,12 @@
             <template x-if="editing && !tb.readonly">
               <div>
                 <div class="table-wrap"><table>
-                  <thead><tr><template x-for="c in tb.columns" :key="c.name"><th x-text="c.label" :title="c.header ? `Workbook: ${c.header}` : ''"></th></template><th></th></tr></thead>
+                  <thead><tr><template x-for="c in tb.columns" :key="c.name"><th :title="c.header ? `Workbook: ${c.header}` : ''"><span x-text="c.label"></span><span class="req" x-show="isRequired(tb.list, c.name)" aria-label="required"> *</span></th></template><th></th></tr></thead>
                   <tbody>
                     <template x-for="(r, n) in editRows(tb)" :key="`${r.holder_seq ?? ''}-${r.seq ?? n}`">
                       <tr>
                         <template x-for="c in tb.columns" :key="c.name">
-                          <td>
+                          <td :class="fieldSeverity(tb.list, c.name, n + 1) === 'ERROR' && 'invalid'">
                   <template x-if="c.kind === 'code'">
                     <select x-model="r[c.name]" :aria-label="c.label">
                       <option value="">—</option>
@@ -146,6 +147,7 @@
                   </template>
                   <template x-if="c.kind === 'long'"><textarea x-model="r[c.name]" :aria-label="c.label" rows="2" :maxlength="c.length"></textarea></template>
                   <template x-if="c.kind === 'text'"><input type="text" x-model="r[c.name]" :aria-label="c.label" :maxlength="c.length" :size="boxSize(c, 14)"></template>
+                  <small class="field-msg" x-show="fieldIssue(tb.list, c.name, n + 1)" x-text="fieldIssue(tb.list, c.name, n + 1)"></small>
                           </td>
                         </template>
                         <td><button class="linkish" @click="removeRow(tb, r)">Remove</button></td>

@@ -40,9 +40,11 @@ class Issue:
     row: int | None  # 1-based row of the tab's table; None for a field of the sanction
     field: str  # the field's name (column header as in the workbook)
     message: str
+    list: str | None = None  # where the form shows it (owner 2026-12-26): "sanction" or a list of the page layout
+    columns: tuple[str, ...] = ()  # the field(s) of that list
 
     def as_json(self) -> dict[str, Any]:
-        return asdict(self)
+        return {**asdict(self), "columns": list(self.columns)}
 
 
 def sanction_after(conn: Connection, tenant_id: str, sanction_ref_key: str, fields: dict[str, Any],
@@ -153,8 +155,10 @@ def _run(c: Check, sheet: str, sheet_rows: str, mapped: dict[str, MappedColumn],
 
     def issue(row: int | None, col: MappedColumn, detail: str) -> None:
         where = f"{sheet} row {row}: " if row else f"{sheet}: "
+        assert col.target is not None
         out.append(Issue(SEVERITY[c.severity], f"DQ.{c.id}", sheet, row, col.header,
-                         f"{where}{c.message} ({col.header}{': ' + detail if detail else ''})"))  # fmt: skip
+                         f"{where}{c.message} ({col.header}{': ' + detail if detail else ''})",
+                         col.target.table, (col.target.column,)))  # fmt: skip
 
     if c.check == "any_of":  # one of the columns is filled; they may be kept in one field (or: name / entity name)
         targets = {str(x.target): x for x in cols}
@@ -164,7 +168,8 @@ def _run(c: Check, sheet: str, sheet_rows: str, mapped: dict[str, MappedColumn],
             for n, r in _rows(after, col.target, sheet_rows):
                 if _blank(r.get(col.target.column)):
                     out.append(Issue(SEVERITY[c.severity], f"DQ.{c.id}", sheet, n, col.header,
-                                     f"{sheet}{f' row {n}' if n else ''}: {c.message} ({col.header} is empty)"))  # fmt: skip
+                                     f"{sheet}{f' row {n}' if n else ''}: {c.message} ({col.header} is empty)",
+                                     col.target.table, (col.target.column,)))  # fmt: skip
         return out
     for col in cols:
         assert col.target is not None
@@ -215,8 +220,38 @@ def _security_complete(submission_type: str, after: dict[str, Any]) -> list[Issu
                if tb.list == "securities" and not tb.readonly for c in tb.columns]  # fmt: skip
     out: list[Issue] = []
     for n, r in enumerate(sorted(after["lists"].get(table.name) or [], key=lambda r: r.get("seq") or 0), 1):
-        empty = [c.label for c in columns if _blank(r.get(c.name))]
+        empty = [c for c in columns if _blank(r.get(c.name))]
         if empty:
-            out.append(Issue("ERROR", "LOS.SECURITY_INCOMPLETE", SECURITY_SHEET, n, ", ".join(empty),
-                             f"{SECURITY_SHEET} row {n}: fill every field ({', '.join(empty)} empty)"))  # fmt: skip
+            labels = ", ".join(c.label for c in empty)
+            out.append(Issue("ERROR", "LOS.SECURITY_INCOMPLETE", SECURITY_SHEET, n, labels,
+                             f"{SECURITY_SHEET} row {n}: fill every field ({labels} empty)", "securities",
+                             tuple(c.name for c in empty)))  # fmt: skip
     return out
+
+
+def required_fields(submission_type: str) -> dict[str, list[str]]:
+    """The fields the form marks as required (owner 2026-12-26): those a blocking `required` upload rule names, and
+    every field of a security. Keyed like Issue.list: "sanction" or a list of the page layout."""
+    from canonical.customer_page import load_layout
+
+    out: dict[str, set[str]] = {}
+    checks, fmap = load_checks(submission_type), load_fieldmap(submission_type)
+    if checks is not None and fmap is not None:
+        for block in checks.sheets:
+            try:
+                mapped = {c.column: c for c in fmap.sheet(block.sheet).columns}
+            except StopIteration:
+                continue
+            for c in block.checks:
+                if c.check != "required" or c.severity != "block":
+                    continue
+                for name in c.columns:
+                    col = mapped.get(name)
+                    if col is not None and col.target is not None and col.target.pick is None:
+                        out.setdefault(col.target.table, set()).add(col.target.column)
+    layout = load_layout(submission_type)
+    for t in layout.tabs if layout else ():
+        for tb in t.tables:
+            if tb.list == "securities" and not tb.readonly:
+                out.setdefault("securities", set()).update(c.name for c in tb.columns)
+    return {k: sorted(v) for k, v in out.items()}
