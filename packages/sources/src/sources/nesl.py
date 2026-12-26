@@ -28,9 +28,9 @@ from canonical.master.tables import (
     dm_sanction_address,
     dm_sanction_guarantor,
     dm_sanction_identifier,
-    dm_sanction_nesl_security,
 )
 from canonical.schema import ref_code_translation
+from sources.master import nesl_security_rows
 
 SUBMISSION_TYPE = "NESL_COMMERCIAL"
 REGISTERED_OFFICE = "REGISTERED_OFFICE"
@@ -108,7 +108,7 @@ def _sanctions(engine: Engine, tenant_id: str, keys: set[str]) -> dict[str, Sanc
     identifiers = _by_sanction(engine, dm_sanction_identifier, ids, *holder0)
     addresses = _by_sanction(engine, dm_sanction_address, ids, dm_sanction_address.c.holder_seq == 0)
     guarantors = _by_sanction(engine, dm_sanction_guarantor, ids)
-    securities = _by_sanction(engine, dm_sanction_nesl_security, ids)
+    securities = _by_sanction(engine, nesl_security_rows(), ids)  # LOS rows first (#237)
     out: dict[str, Sanction] = {}
     for sid, r in found.items():
         office = _registered_office(addresses[sid])

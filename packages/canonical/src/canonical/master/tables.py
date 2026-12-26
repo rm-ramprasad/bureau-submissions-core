@@ -229,7 +229,13 @@ dm_sanction_security = _sanction_list(  # SS; document_description is LOS only (
     "dm_sanction_security",  # bureau's security description, so the bureau files never pick it up
     *_like("security", "account_key"),
     Column("document_description", Unicode(2000)),
+    Column("location", Unicode(200)),  # LOS only (migration 040): the hypothecation schedule
 )
+# Owner 2026-12-25 (#237): the LOS keeps ONE security list. A row written by the LOS (security_source LOS) holds both
+# the SS fields and the NeSL_Security fields (NeSL security type in security_type_text). dm_sanction_nesl_security
+# stays for sanctions only uploads wrote: the NeSL readers use it when a sanction has no LOS security row.
+SECURITY_SOURCE_LOS = "LOS"
+DEFAULT_CURRENCY = "INR"
 dm_sanction_cheque = _sanction_list("dm_sanction_cheque", *_like("cheque_dishonour", "account_key"))  # CD
 dm_sanction_nesl_security = _sanction_list(  # NeSL_Security sheet (owner 2026-12-06, migration 030): NeSL Part B
     "dm_sanction_nesl_security",

@@ -15,6 +15,7 @@ from canonical.master.tables import (
     dm_sanction_guarantor,
     dm_sanction_identifier,
     dm_sanction_nesl_security,
+    dm_sanction_security,
 )
 from canonical.schema import ref_code_translation
 from canonical.testing import TENANT, engine  # noqa: F401  (fixture)
@@ -114,3 +115,23 @@ def test_the_nesl_codes_and_labels(engine):  # noqa: F811
 def test_the_indicator_is_yes_in_any_case():
     assert is_nesl("Yes") and is_nesl(" yes") and is_nesl("YES")
     assert not is_nesl("No") and not is_nesl(None) and not is_nesl("") and not is_nesl("Y")
+
+
+def test_the_los_security_rows_replace_the_nesl_sheet_rows(engine):  # noqa: F811
+    """Owner 2026-12-25 (#237): the LOS keeps one security list; its rows with NeSL fields are the NeSL securities."""
+    seed(engine)
+    with engine.begin() as conn:
+        sid = (
+            conn.execute(dm_sanction.select().where(dm_sanction.c.sanction_ref_key == "234202425")).first().sanction_id
+        )
+        key = dict(sanction_id=sid, sanction_ref_key="234202425", load_id=0, security_source="LOS")
+        conn.execute(insert(dm_sanction_security).values(**key, seq=1, security_type="PROPERTY"))  # no NeSL fields
+    s = load_inputs(engine, engine, TENANT.tenant_id, AS_OF).accounts[0].sanction
+    assert [x.security_type for x in s.securities] == ["Accounts Receivable"]  # not paired yet: the sheet rows stay
+    with engine.begin() as conn:
+        conn.execute(insert(dm_sanction_security).values(**key, seq=2, security_type="PROPERTY",
+                                                         security_type_text="Immovable Property", asset_id="SY-12",
+                                                         security_value=Decimal("900"), charge_type="Mortgage"))  # fmt: skip
+    s = load_inputs(engine, engine, TENANT.tenant_id, AS_OF).accounts[0].sanction
+    assert [(x.security_type, x.asset_id, x.security_value, x.charge_type) for x in s.securities] == [
+        ("Immovable Property", "SY-12", Decimal("900"), "Mortgage")]  # fmt: skip

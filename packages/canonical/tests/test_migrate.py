@@ -54,6 +54,7 @@ MIGRATIONS = [
     "037_los_user_role",
     "038_los_sanction_details",
     "039_los_documents",
+    "040_los_one_security",
 ]
 
 

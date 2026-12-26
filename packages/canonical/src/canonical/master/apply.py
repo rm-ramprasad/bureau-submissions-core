@@ -74,7 +74,7 @@ LOS_ONLY = {
     "dm_sanction": {"contact_person_designation", "authorised_signatory_name", "authorised_signatory_designation"},
     "dm_sanction_guarantor": {"email", "relative_type", "relative_name", "designation", "legal_constitution",
                               "relationship_to_borrower", "guarantee_amount", "board_resolution_date"},
-    "dm_sanction_security": {"document_description"},
+    "dm_sanction_security": {"document_description", "location"},
     "dm_sanction_nesl_security": {"location"},
 }  # fmt: skip
 
