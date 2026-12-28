@@ -526,7 +526,18 @@ def make_all_documents(sanction_id: int) -> Any:
     audit.record(s.engine, user, "LOS_DOCUMENTS_MADE", tenant_id=tenant_id, target=sanction["sanction_reference_number"],
                  after={"document_ids": ids, "skipped": skipped})  # fmt: skip
     note = f" Not made: {'; '.join(skipped)}." if skipped else ""
-    return message(f"{len(ids)} document(s) made.{note}", 201, document_ids=ids, skipped=skipped)
+    return message(f"{len(ids)} document(s) made.{note}", 201, document_ids=ids, skipped=skipped,
+                   zip_name=_zip_name(sanction))  # fmt: skip
+
+
+def _zip_name(sanction: dict[str, Any]) -> str:
+    """<sanction number>_<download date, India time, YYYYMMDD>.zip; characters a file name cannot hold become _."""
+    from datetime import timedelta
+
+    from canonical.db import utcnow
+
+    ref = re.sub(r"[^A-Za-z0-9._-]+", "_", str(sanction["sanction_reference_number"])).strip("_")
+    return f"{ref}_{utcnow() + timedelta(hours=5, minutes=30):%Y%m%d}.zip"
 
 
 @bp.get("/sanctions/<int:sanction_id>/documents/zip")
@@ -557,12 +568,13 @@ def documents_zip(sanction_id: int) -> Any:
             files.append((d["file_name"], b"".join(s.store.read_chunks(d["file_uri"]))))
         except StoredFileNotFound:
             fail(f"The file {d['file_name']} no longer exists in storage.", 404)
-    ref = re.sub(r"[^A-Za-z0-9._-]+", "_", str(sanction["sanction_reference_number"])).strip("_")
-    name = f"{ref}_documents_{rows[0]['made_at']:%Y%m%d}.zip"  # type: ignore[index]
+    name = _zip_name(sanction)
     audit.record(s.engine, user, "FILE_DOWNLOADED", tenant_id=tenant_id, target=sanction_id, kind="los_documents_zip",
                  file=name, documents=ids)  # fmt: skip
+    # The page calls the API from another origin: the browser shows it this header only when exposed.
     return Response(generate.bundle(files), mimetype="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
+                    headers={"Content-Disposition": f'attachment; filename="{name}"',
+                             "Access-Control-Expose-Headers": "Content-Disposition"})  # fmt: skip
 
 
 @bp.get("/documents/<int:document_id>/file")

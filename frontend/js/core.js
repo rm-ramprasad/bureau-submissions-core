@@ -144,7 +144,8 @@ const Api = {
   },
 
   // Downloads: the API answers with a short-lived link (Blob storage SAS), or streams the file (local development).
-  async download(path, params = {}) {
+  // fileName: used when the browser hides the server's file name (cross-origin calls).
+  async download(path, params = {}, fileName = "download") {
     const resp = await this.request("GET", path, { tenant: App.store().tenant, ...params });
     if ((resp.headers.get("Content-Type") || "").includes("application/json")) {
       const data = await this.json(resp);
@@ -152,7 +153,7 @@ const Api = {
       return;
     }
     if (!resp.ok) throw new ApiError(`Download failed (${resp.status})`, resp.status);
-    const name = /filename="([^"]+)"/.exec(resp.headers.get("Content-Disposition") || "")?.[1] || "download";
+    const name = /filename="([^"]+)"/.exec(resp.headers.get("Content-Disposition") || "")?.[1] || fileName;
     const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await resp.blob()),
                                                                download: name });
     link.click();
