@@ -407,7 +407,8 @@ document.addEventListener("alpine:init", () => {
         App.flash(out.message);
         await this.showDocuments();
         if (out.document_ids.length) {
-          await Api.download(`/los/sanctions/${F.param("id")}/documents/zip`, { ids: out.document_ids.join(",") });
+          await Api.download(`/los/sanctions/${F.param("id")}/documents/zip`, { ids: out.document_ids.join(",") },
+                             out.zip_name);
         }
       } catch (e) { App.error(e); } finally { this.docBusy = false; }
     },

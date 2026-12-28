@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from datetime import datetime
 
 import docx
@@ -127,6 +128,10 @@ def test_make_all_documents_as_one_zip(setup, engine):
     resp = api.client.get(f"/api/los/sanctions/{sid}/documents/zip", headers={"X-Forwarded-User": "priya"},
                           query_string={"tenant": "nbfc_001", "ids": ",".join(map(str, out["document_ids"]))})  # fmt: skip
     assert resp.status_code == 200 and resp.mimetype == "application/zip"
+    name = out["zip_name"]
+    assert re.fullmatch(r"[A-Za-z0-9._-]+_\d{8}\.zip", name) and "_documents_" not in name
+    assert resp.headers["Content-Disposition"] == f'attachment; filename="{name}"'
+    assert resp.headers["Access-Control-Expose-Headers"] == "Content-Disposition"
     with zipfile.ZipFile(io.BytesIO(resp.data)) as z:
         texts = sorted(_text(z.read(n)) for n in z.namelist())
     assert (
