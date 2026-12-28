@@ -160,3 +160,19 @@ def test_bundle_numbers_a_repeated_name():
 
     with zipfile.ZipFile(io.BytesIO(generate.bundle([("a.docx", b"1"), ("a.docx", b"2")]))) as z:
         assert z.namelist() == ["a.docx", "a_2.docx"]
+
+
+def test_an_empty_loop_in_a_table_cell_leaves_a_paragraph():
+    """No assets: the {%p for %} rows go, and the cell keeps one paragraph so Word can open the file."""
+    from los.generate import render
+
+    d = docx.Document()
+    cell = d.add_table(rows=1, cols=1).cell(0, 0)
+    cell.paragraphs[0].text = "{%p for a in assets %}"
+    cell.add_paragraph("{{ a.description }}")
+    cell.add_paragraph("{%p endfor %}")
+    buf = io.BytesIO()
+    d.save(buf)
+    out = docx.Document(io.BytesIO(render(buf.getvalue(), {"assets": []})))
+    tcs = list(out.element.body.iter(docx.oxml.ns.qn("w:tc")))
+    assert tcs and all(tc.find(docx.oxml.ns.qn("w:p")) is not None for tc in tcs)

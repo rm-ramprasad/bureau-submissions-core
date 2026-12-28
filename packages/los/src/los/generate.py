@@ -40,9 +40,21 @@ def render(template: bytes, values: dict[str, Any]) -> bytes:
 
     doc = DocxTemplate(io.BytesIO(template))
     doc.render(values, autoescape=True)  # & and < in names stay valid Word XML
+    _fill_empty_cells(doc.docx)
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
+
+
+def _fill_empty_cells(document: Any) -> None:
+    """A {%p for %} loop with nothing to repeat (a sanction with no assets) leaves its table cell without a paragraph,
+    and Word then calls the file unreadable. Each such cell gets one empty paragraph back."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    for tc in document.element.body.iter(qn("w:tc")):
+        if tc.find(qn("w:p")) is None:
+            tc.append(OxmlElement("w:p"))
 
 
 def _safe(text: str) -> str:
