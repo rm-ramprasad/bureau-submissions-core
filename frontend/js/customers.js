@@ -44,7 +44,13 @@ document.addEventListener("alpine:init", () => {
     busy: false,
     kinds: [{ value: "", label: "All" }, { value: "INDIVIDUAL", label: "Consumer" }, { value: "ENTITY", label: "Commercial" }],
 
-    init() { this.search(Number(F.param("page")) || 1); },
+    fixes: [],  // open "Ask Credit to fix" requests (#253), for everyone who may see sanctions
+
+    init() {
+      this.search(Number(F.param("page")) || 1);
+      Api.get("/fix-requests", { tenant_id: this.$store.app.tenant || "" }).then((r) => { this.fixes = r.requests; })
+        .catch(() => {});
+    },
     kindLabel: (k) => KIND_LABELS[k] || k,
     pages() { return this.data ? Math.max(1, Math.ceil(this.data.total / this.data.page_size)) : 1; },
     heading() {
@@ -69,6 +75,11 @@ document.addEventListener("alpine:init", () => {
     tab: 0,
     docs: null,  // LOS documents tab
     subs: null,  // Submission entries tab (#253)
+    fixes: [],  // Ask Credit to fix (#253): this sanction's requests
+    askOpen: false,
+    fixField: "",
+    fixNote: "",
+    fixBusy: false,
     docTemplate: "",
     docGuarantor: "",
     docBusy: false,
@@ -94,7 +105,7 @@ document.addEventListener("alpine:init", () => {
       try {
         this.d = await Api.get(`/customers/${F.param("id")}`, { tenant_id: this.$store.app.tenant || "" });
       } catch (e) { App.error(e); }
-      await this.loadLos();
+      await Promise.all([this.loadLos(), this.loadFixes()]);
     },
     // a blank sanction with the commercial tabs, straight into the form
     async initNew() {
@@ -415,6 +426,31 @@ document.addEventListener("alpine:init", () => {
     },
     async downloadDocument(d) {
       try { await Api.download(`/los/documents/${d.document_id}/file`); } catch (e) { App.error(e); }
+    },
+    openFixes() { return this.fixes.filter((f) => f.state === "OPEN"); },
+    async loadFixes() {
+      try {
+        this.fixes = (await Api.get(`/customers/${F.param("id")}/fix-requests`, { tenant_id: this.$store.app.tenant || "" })).requests;
+      } catch { this.fixes = []; }
+    },
+    async askCredit() {
+      this.fixBusy = true;
+      try {
+        const out = await Api.post(`/customers/${F.param("id")}/fix-requests`,
+                                   { tenant_id: this.$store.app.tenant || "", note: this.fixNote, field: this.fixField });
+        App.flash(out.message);
+        Object.assign(this, { askOpen: false, fixNote: "", fixField: "" });
+        await this.loadFixes();
+      } catch (e) { App.error(e); } finally { this.fixBusy = false; }
+    },
+    async closeFix(f) {
+      const note = prompt("Why is it closed? (kept in the audit trail)");
+      if (!note) return;
+      this.fixBusy = true;
+      try {
+        App.flash((await Api.post(`/fix-requests/${f.fix_request_id}/close`, { tenant_id: this.$store.app.tenant || "", note })).message);
+        await this.loadFixes();
+      } catch (e) { App.error(e); } finally { this.fixBusy = false; }
     },
     async showSubmissions() {  // #253: Submissions only (the server refuses others)
       this.tab = "submissions";

@@ -300,7 +300,7 @@ if (JUST_SIGNED_IN && document.body) Splash.show("Signing you in…");
 document.addEventListener("alpine:init", () => {
   try { localStorage.removeItem("tenant"); } catch (e) { /* none */ }     // left over from the NBFC selector
   Alpine.store("app", { tenant: "", meta: null, user: null, health: null, attention: null, bellOpen: false, flashes: [],
-                        losPending: 0 });
+                        losPending: 0, fixOpen: 0 });
   try {
     const next = JSON.parse(sessionStorage.getItem("flash") || "null");
     sessionStorage.removeItem("flash");
@@ -312,6 +312,9 @@ document.addEventListener("alpine:init", () => {
     const page = NAV.find((n) => n[0] === document.body.dataset.nav);
     if (page && !Team.has(me, page[5])) { location.replace(Team.home(me)); return; }  // not this user's page
     if (Team.has(me, "S")) Api.get("/attention").then((a) => { s.attention = a; }).catch(() => {});   // the bell
+    if (Team.has(me, "C")) {  // Ask Credit to fix (#253): open requests, counted on Sanctions
+      Api.get("/fix-requests").then((r) => { s.fixOpen = r.requests.length; }).catch(() => {});
+    }
     if ((me.modules || []).includes("LOS") && Team.has(me, "C")) {  // LOS: changes waiting for a checker
       Api.get("/los/changes", { state: "PENDING" }).then((r) => { s.losPending = r.requests.length; }).catch(() => {});
     }
@@ -371,7 +374,10 @@ function navItem([key, href, label, ic, module, team], active) {
                 team ? `Team.has($store.app.user, '${team}')` : ""].filter(Boolean).join(" && ");
   const count = module === "LOS" && key === "approvals"
     ? `<span class="nav-count" x-show="$store.app.losPending" x-text="$store.app.losPending"
-              title="Changes waiting for a credit checker"></span>` : "";
+              title="Changes waiting for a credit checker"></span>`
+    : key === "customers"
+      ? `<span class="nav-count" x-show="$store.app.fixOpen && Team.has($store.app.user, 'C')" x-text="$store.app.fixOpen"
+              title="Fix requests from the Submissions team"></span>` : "";
   return `<a class="nav-item ${key === active ? "active" : ""}" href="${href}"${show ? ` x-cloak x-show="${show}"` : ""}>${icon(ic)}<span>${label}</span>${count}</a>`;
 }
 

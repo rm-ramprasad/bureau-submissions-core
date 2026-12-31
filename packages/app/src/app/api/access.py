@@ -44,6 +44,8 @@ def needed(path: str, method: str) -> frozenset[str] | None:
         return SUBMISSIONS  # a sanction's Submission entries tab (#253): bureau reporting
     if read and _under(path, SHARED_READ):
         return CREDIT | SUBMISSIONS
+    if _under(path, ("/api/fix-requests",)):  # Ask Credit to fix (#253): Credit's list; either team closes one
+        return CREDIT | SUBMISSIONS
     if _under(path, (LOS,)):
         return CREDIT
     return SUBMISSIONS

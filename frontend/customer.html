@@ -62,6 +62,8 @@
             <button class="secondary" @click="propose('CANCEL')" :disabled="sending">Cancel sanction</button>
           </div>
         </template>
+        <button class="secondary" x-show="!creating && !editing && Team.has($store.app.user, 'S')"
+                @click="askOpen = !askOpen">Ask Credit to fix</button>
         <a class="button secondary" href="customers.html" x-show="!editing">Back to customers</a>
       </div>
     </div>
@@ -70,7 +72,30 @@
       <div class="panel-body"><span x-text="los?.reason"></span>
         <a x-show="los?.pending" :href="`approvals.html?id=${los?.pending?.change_request_id}`">See the change</a></div>
     </div>
-    <div class="panel" x-show="los?.editable && !los.roles.includes('CREDIT_MAKER')">
+    <div class="panel" x-show="askOpen">
+      <div class="panel-head"><h2>Ask Credit to fix</h2></div>
+      <div class="panel-body">
+        <p class="hint">The Credit team sees this on the sanction and on their Sanctions page. It closes when a credit
+          checker approves a change to this sanction.</p>
+        <div class="row">
+          <div><label for="fix-field">Field (optional)</label><input type="text" id="fix-field" x-model="fixField" size="24" placeholder="e.g. PAN, address"></div>
+          <div style="flex: 1"><label for="fix-note">What is wrong</label><textarea id="fix-note" x-model="fixNote" rows="2" style="width: 100%"></textarea></div>
+        </div>
+        <div class="row"><button @click="askCredit()" :disabled="fixBusy || !fixNote.trim()">Send to Credit</button>
+          <button class="secondary" @click="askOpen = false">Cancel</button></div>
+      </div>
+    </div>
+    <div class="panel" x-show="openFixes().length">
+      <div class="panel-head"><h2>Fix requested by the Submissions team</h2></div>
+      <template x-for="f in openFixes()" :key="f.fix_request_id">
+        <div class="panel-body row">
+          <span style="flex: 1"><b x-show="f.field" x-text="f.field + ': '"></b><span x-text="f.note"></span>
+            <span class="hint" x-text="`— ${f.raised_by}, ${F.dt(f.raised_at)}`"></span></span>
+          <button class="secondary" @click="closeFix(f)" :disabled="fixBusy">Close</button>
+        </div>
+      </template>
+    </div>
+    <div class="panel" x-show="los?.editable && Team.has($store.app.user, 'C') && !los.roles.includes('CREDIT_MAKER')">
       <div class="panel-body muted">To change this sanction you need the Credit maker role (Admin settings).</div>
     </div>
     <div class="panel sticky" x-show="editing">

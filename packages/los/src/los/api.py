@@ -10,7 +10,7 @@ from typing import Any
 from flask import Blueprint, jsonify
 from sqlalchemy import func, select
 
-from app import audit
+from app import audit, fixes
 from app.api.auth import admin_only, current_user
 from app.api.common import _tenant_required, arg, body, fail, message, svc
 from app.api.modules import enabled_for_request
@@ -677,7 +677,20 @@ def approve(change_request_id: int) -> Any:
     _run(lambda: changes.approve(svc().engine, change_request_id, checker, comment=comment))
     audit.record(svc().engine, checker, "LOS_CHANGE_APPROVED", tenant_id=found["tenant_id"],
                  target=found["sanction_ref_key"], after={"change_request_id": change_request_id})  # fmt: skip
-    return message(f"Approved: request {change_request_id} is saved.")
+    closed = _close_fix_requests(found["tenant_id"], found["sanction_ref_key"], change_request_id, checker)
+    extra = f" It closes {closed} fix request(s) from the Submissions team." if closed else ""
+    return message(f"Approved: request {change_request_id} is saved.{extra}")
+
+
+def _close_fix_requests(tenant_id: str, sanction_ref_key: str, change_request_id: int, checker: str) -> int:
+    """An approved change closes the sanction's open 'Ask Credit to fix' requests (#253)."""
+    t = dm_sanction.c
+    with svc().engine.connect() as conn:
+        sanction_id = conn.execute(select(t.sanction_id).where(
+            t.tenant_id == tenant_id, t.sanction_ref_key == sanction_ref_key)).scalar()  # fmt: skip
+    if sanction_id is None:
+        return 0
+    return fixes.close_for_change(svc().engine, tenant_id, sanction_id, change_request_id, checker)
 
 
 def _check_request(change_request_id: int) -> None:

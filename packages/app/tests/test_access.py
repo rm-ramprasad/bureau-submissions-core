@@ -101,3 +101,10 @@ def test_me_returns_the_team_roles_for_the_menu(as_user):
 def test_the_submission_entries_tab_is_for_submissions_only():
     assert needed("/api/customers/5/submissions", "GET") == SUBMISSIONS
     assert needed("/api/customers/5/history", "GET") == CREDIT | SUBMISSIONS
+
+
+def test_ask_credit_to_fix_access():
+    assert needed("/api/customers/5/fix-requests", "POST") == SUBMISSIONS  # Submissions asks
+    assert needed("/api/customers/5/fix-requests", "GET") == CREDIT | SUBMISSIONS
+    assert needed("/api/fix-requests", "GET") == CREDIT | SUBMISSIONS
+    assert needed("/api/fix-requests/3/close", "POST") == CREDIT | SUBMISSIONS

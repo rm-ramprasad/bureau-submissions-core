@@ -183,3 +183,28 @@ def test_submission_entries_show_each_request_and_the_accounts_result(api, saved
     ]
     assert body["requests"][1]["accounts"][0]["result"] == "EXCLUDED"
     assert api.get("/customers/2/submissions", tenant_id=T)[1]["requests"][0]["accounts"][0]["result"] == "ACCEPTED"
+
+
+def test_ask_credit_to_fix_raise_list_and_close(api, saved, engine):
+    """#253: a fix request needs a note; it is listed for the sanction and in the open list until closed with a note."""
+    from sqlalchemy import select
+
+    from app.audit import audit_event
+
+    assert api.post("/customers/1/fix-requests", tenant_id=T, note=" ")[0] == 400
+    status, out = api.post("/customers/1/fix-requests", tenant_id=T, note="PAN looks wrong", field="PAN")
+    assert status == 201 and out["message"].startswith("Sent to the Credit team")
+    fid = out["fix_request_id"]
+    listed = api.get("/fix-requests", tenant_id=T)[1]["requests"]
+    assert [(r["fix_request_id"], r["sanction_reference_number"], r["field"]) for r in listed] == [(fid, "SR/1", "PAN")]
+    assert api.post(f"/fix-requests/{fid}/close", tenant_id=T)[0] == 400  # a note is needed
+    assert api.post(f"/fix-requests/{fid}/close", tenant_id=T, note="corrected by upload")[0] == 200
+    assert api.post(f"/fix-requests/{fid}/close", tenant_id=T, note="again")[0] == 400
+    assert api.post("/fix-requests/999/close", tenant_id=T, note="x")[0] == 400
+    one = api.get("/customers/1/fix-requests", tenant_id=T)[1]["requests"][0]
+    assert one["state"] == "CLOSED" and one["close_note"] == "corrected by upload"
+    assert api.get("/fix-requests", tenant_id=T)[1]["requests"] == []
+    assert api.post("/customers/99/fix-requests", tenant_id=T, note="x")[0] == 404
+    with engine.connect() as conn:
+        acts = list(conn.execute(select(audit_event.c.action)).scalars())
+    assert acts.count("FIX_REQUESTED") == 1 and acts.count("FIX_CLOSED") == 1

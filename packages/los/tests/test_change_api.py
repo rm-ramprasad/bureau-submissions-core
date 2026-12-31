@@ -268,3 +268,20 @@ def test_sanctioned_not_disbursed_lists_what_the_lms_has_no_account_for(setup, e
     rid = maker.post("/los/changes", sanction_id=_id(engine, "ZN1"), kind="CANCEL")[1]["change_request_id"]
     checker.post(f"/los/changes/{rid}/approve")
     assert maker.get("/los/not-disbursed")[1]["sanctions"] == []  # a cancelled sanction is not waiting
+
+
+def test_an_approved_change_closes_the_fix_requests_of_its_sanction(setup, engine):
+    """#253 Ask Credit to fix: Submissions asks, Credit changes it, the checker's approval closes the request."""
+    make_api, sid = setup
+    asker, maker, checker = make_api().as_user("asha"), make_api().as_user("priya"), make_api().as_user("ravi")
+    status, _ = asker.post(f"/customers/{sid}/fix-requests", tenant_id=T, note="Name spelt wrong", field="full_name")
+    assert status == 201
+    assert [r["note"] for r in checker.get("/fix-requests", tenant_id=T)[1]["requests"]] == ["Name spelt wrong"]
+    rid = maker.post("/los/changes", sanction_id=sid, changes={"sanction": {"full_name": "Acme Trading"}})[1][
+        "change_request_id"
+    ]
+    status, done = checker.post(f"/los/changes/{rid}/approve")
+    assert status == 200 and "closes 1 fix request" in done["message"]
+    fix = asker.get(f"/customers/{sid}/fix-requests", tenant_id=T)[1]["requests"][0]
+    assert fix["state"] == "CLOSED" and fix["change_request_id"] == rid and fix["closed_by"] == "ravi"
+    assert checker.get("/fix-requests", tenant_id=T)[1]["requests"] == []
