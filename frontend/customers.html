@@ -31,6 +31,22 @@
     </div>
   </div>
 
+  <div class="panel flush" x-show="fixes.length">
+    <div class="panel-head"><h2 x-text="`Fix requests from the Submissions team (${fixes.length})`"></h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Sanction reference</th><th>Borrower</th><th>Field</th><th>What is wrong</th><th>Asked by</th><th>When</th></tr></thead>
+      <tbody>
+        <template x-for="f in fixes" :key="f.fix_request_id">
+          <tr>
+            <td><a class="mono" :href="`customer.html?id=${f.sanction_id}`" x-text="f.sanction_reference_number"></a></td>
+            <td x-text="f.full_name"></td><td x-text="f.field || ''"></td><td x-text="f.note"></td>
+            <td x-text="f.raised_by"></td><td x-text="F.dt(f.raised_at)"></td>
+          </tr>
+        </template>
+      </tbody>
+    </table></div>
+  </div>
+
   <form class="panel row" @submit.prevent="search(1)">
     <div style="flex: 1"><label for="q">Search</label>
       <input id="q" type="search" x-model="q" placeholder="Sanction reference, account number, borrower name or PAN"></div>

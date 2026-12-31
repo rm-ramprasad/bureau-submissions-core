@@ -12,7 +12,9 @@ from typing import Any
 from flask import jsonify, request
 from sqlalchemy import ColumnElement, Engine, Table, func, or_, select
 
-from app.api.common import bp, fail, svc
+from app import audit, fixes
+from app.api.auth import current_user
+from app.api.common import body, bp, fail, message, svc
 from app.api.uploads import _tenant
 from canonical.customer_page import load_layout
 from canonical.master.apply import ref_key
@@ -254,3 +256,64 @@ def customer_submissions(sanction_id: int):
             "status": first["status"], "accounts": rows,
         })  # fmt: skip
     return jsonify(requests=out, accounts=numbers)
+
+
+# ---------------------------------------------------------------- Ask Credit to fix (#253)
+def _fix_json(r: dict[str, Any]) -> dict[str, Any]:
+    return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in r.items()}
+
+
+@bp.get("/customers/<int:sanction_id>/fix-requests")
+def sanction_fix_requests(sanction_id: int):
+    """The sanction's fix requests, newest first (Credit and Submissions)."""
+    s = svc()
+    tenant_id = _tenant(request.args.get("tenant_id"))
+    _sanction(s.engine, tenant_id, sanction_id)
+    return jsonify(requests=[_fix_json(r) for r in fixes.listed(s.engine, tenant_id, sanction_id)])
+
+
+@bp.post("/customers/<int:sanction_id>/fix-requests")
+def ask_credit_to_fix(sanction_id: int):
+    """A Submissions user asks Credit to fix the sanction: {note, field}."""
+    s = svc()
+    b = body()
+    tenant_id = _tenant(b.get("tenant_id") or request.args.get("tenant_id"))
+    sanction = _sanction(s.engine, tenant_id, sanction_id)
+    try:
+        fix_id = fixes.raise_request(s.engine, tenant_id, sanction_id, b.get("note"), b.get("field"), current_user())
+    except fixes.FixError as exc:
+        fail(str(exc))
+    audit.record(s.engine, current_user(), "FIX_REQUESTED", tenant_id=tenant_id,
+                 target=sanction["sanction_reference_number"], after={"fix_request_id": fix_id})  # fmt: skip
+    return message(f"Sent to the Credit team (fix request {fix_id}).", 201, fix_request_id=fix_id)
+
+
+@bp.get("/fix-requests")
+def open_fix_requests():
+    """Open fix requests of every sanction, newest first, with the sanction's number and name (Credit's list)."""
+    s = svc()
+    tenant_id = _tenant(request.args.get("tenant_id"))
+    rows = fixes.listed(s.engine, tenant_id, state=fixes.OPEN)
+    t = dm_sanction.c
+    with s.engine.connect() as conn:
+        names = {r.sanction_id: (r.sanction_reference_number, r.full_name) for r in conn.execute(
+            select(t.sanction_id, t.sanction_reference_number, t.full_name).where(
+                t.sanction_id.in_([r["sanction_id"] for r in rows] or [-1])))}  # fmt: skip
+    return jsonify(requests=[
+        {**_fix_json(r), "sanction_reference_number": names.get(r["sanction_id"], ("", ""))[0],
+         "full_name": names.get(r["sanction_id"], ("", ""))[1]} for r in rows])  # fmt: skip
+
+
+@bp.post("/fix-requests/<int:fix_request_id>/close")
+def close_fix_request(fix_request_id: int):
+    """Close an open fix request by hand: {note} (Credit or Submissions)."""
+    s = svc()
+    b = body()
+    tenant_id = _tenant(b.get("tenant_id") or request.args.get("tenant_id"))
+    try:
+        row = fixes.close(s.engine, tenant_id, fix_request_id, current_user(), b.get("note"))
+    except fixes.FixError as exc:
+        fail(str(exc))
+    audit.record(s.engine, current_user(), "FIX_CLOSED", tenant_id=tenant_id, target=str(row["sanction_id"]),
+                 reason=(b.get("note") or "")[:500], after={"fix_request_id": fix_request_id})  # fmt: skip
+    return message(f"Fix request {fix_request_id} closed.")
