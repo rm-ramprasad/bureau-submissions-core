@@ -673,6 +673,14 @@ def test_sso_user_is_recorded_on_actions_and_logins(sso, engine, requests_repo):
 USERS_GROUP, ADMINS_GROUP = "9684650a-3216-4662-a715-7ba0e38ac7e3", "ca4204eb-9105-45c3-9096-4a150c31e5b0"
 
 
+def submissions_user(api, engine, headers, username="ravi.s") -> None:
+    """Sign in once (adds the app user), then give them a Submissions role (#250: bureau pages need one)."""
+    from app.users import SUBMISSIONS_MAKER, UserRepository
+
+    assert api.get("/me", headers=headers)[0] == 200
+    UserRepository(engine).set_role(username, SUBMISSIONS_MAKER, True, "test")
+
+
 @pytest.fixture
 def grouped(make_api, monkeypatch):
     """Access from Entra security groups (the groups claim), as configured for rarfincare."""
@@ -742,6 +750,7 @@ def test_usernames_made_at_sign_in_do_not_collide(grouped, engine):
 def test_only_administrators_change_rules(grouped, engine):
     api = grouped()
     user, admin = bearer(groups=[USERS_GROUP], preferred_username="ravi.s@company.in"), bearer(groups=[ADMINS_GROUP])
+    submissions_user(api, engine, user)
     assert api.get("/rules", headers=user)[0] == 200  # everyone may read the rules
     rule = api.get("/rules", headers=user)[1]["rules"][0]["rule_id"]
     status, err = api.post(f"/rules/{rule}", headers=user, enabled=False, reason="test")
@@ -758,6 +767,7 @@ def test_bureau_profiles_are_listed_for_all_and_changed_by_admins(grouped, engin
     seed_missing(bureau_repo, "nbfc_001")
     api = grouped(tenant="nbfc_001")
     user, admin = bearer(groups=[USERS_GROUP], preferred_username="ravi.s@company.in"), bearer(groups=[ADMINS_GROUP])
+    submissions_user(api, engine, user)
     status, data = api.get("/bureaus", headers=user)
     assert status == 200 and len(data["profiles"]) == 13  # 4 bureaus x consumer, commercial, MFI + NeSL
     cibil = next(p for p in data["profiles"] if p["bureau_code"] == "CIBIL" and p["submission_type"] == "CONSUMER")
@@ -859,9 +869,10 @@ def test_a_format_with_several_files_stores_lists_and_downloads_each(api, worker
     assert "FILE_DOWNLOADED" in actions(engine)
 
 
-def test_built_in_rule_logic_is_shown_to_nobody(grouped):
+def test_built_in_rule_logic_is_shown_to_nobody(grouped, engine):
     """Owner 2026-11-27: the product's rule SQL / Python stays out of the Rules page for every client role."""
     api = grouped()
+    submissions_user(api, engine, bearer(groups=[USERS_GROUP], preferred_username="ravi.s@company.in"))
     for headers in (
         bearer(groups=[USERS_GROUP], preferred_username="ravi.s@company.in"),
         bearer(groups=[ADMINS_GROUP]),

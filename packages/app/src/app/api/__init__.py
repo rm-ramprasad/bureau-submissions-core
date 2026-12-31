@@ -29,6 +29,7 @@ def create_app(services: ApiServices, identify: IdentityProvider, frontend_dir: 
     app.extensions["bureau_submissions"] = services
 
     from app.api import (  # noqa: F401  (routes)
+        access,
         admin,
         adminpage,
         config,
@@ -51,6 +52,7 @@ def create_app(services: ApiServices, identify: IdentityProvider, frontend_dir: 
             g.correlation = correlation(request.headers.get("X-Request-Id"))  # one id per HTTP request in the logs
             g.correlation.__enter__()
             g.identity = identify()
+            access.check()  # team roles (#250)
 
     @app.teardown_request
     def _end_correlation(_exc: BaseException | None) -> None:

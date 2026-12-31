@@ -1,0 +1,59 @@
+"""Team access (#250): which team role an API call needs, checked on the server for every /api call.
+
+Administrators may call everything. Everyone else needs a team role (Admin settings, Team roles):
+- bureau reporting (every /api route not listed below): a Submissions role;
+- the LOS (/api/los/...): a Credit role (maker or checker; the routes themselves still check which one);
+- the Customers pages (read only): a Credit or a Submissions role;
+- open to every signed-in user: who am I, the menus, sign-out, health, and reading the Admin and Audit pages.
+A refused call is answered 403 with the role to ask for, and audited as ROLE_DENIED.
+"""
+
+from __future__ import annotations
+
+from flask import abort, current_app, g, request
+
+from app import audit
+from app.users import CREDIT_ROLES, SUBMISSIONS_ROLES, UserRepository
+
+CREDIT, SUBMISSIONS = frozenset(CREDIT_ROLES), frozenset(SUBMISSIONS_ROLES)
+
+# Read by everyone signed in (GET only, unless said otherwise). Prefixes match whole path segments.
+OPEN_ANY_METHOD = ("/api/me", "/api/meta", "/api/session", "/api/health", "/api/status")
+OPEN_READ = ("/api/admin", "/api/config/versions", "/api/config/schema", "/api/audit", "/api/los/roles")
+SHARED_READ = ("/api/customers",)  # Credit or Submissions, read only
+
+
+def _under(path: str, prefixes: tuple[str, ...]) -> bool:
+    return any(path == p or path.startswith(p + "/") for p in prefixes)
+
+
+def needed(path: str, method: str) -> frozenset[str] | None:
+    """The roles of which the caller needs one; None = any signed-in user."""
+    read = method in ("GET", "HEAD", "OPTIONS")
+    if _under(path, OPEN_ANY_METHOD) or (read and _under(path, OPEN_READ)):
+        return None
+    if _under(path, ("/api/los",)):
+        return CREDIT
+    if read and _under(path, SHARED_READ):
+        return CREDIT | SUBMISSIONS
+    return SUBMISSIONS
+
+
+def check() -> None:
+    """Abort 403 unless the signed-in caller may make this call (run after the identity is known)."""
+    identity = g.identity
+    if identity.is_admin:
+        return
+    roles = needed(request.path, request.method)
+    if roles is None:
+        return
+    engine = current_app.extensions["bureau_submissions"].engine
+    if UserRepository(engine).roles(identity.username) & roles:
+        return
+    audit.record(engine, identity.username, "ROLE_DENIED", target=request.path[:200], ip=request.remote_addr)
+    team = (
+        "a Credit or a Submissions"
+        if roles == CREDIT | SUBMISSIONS
+        else ("a Credit" if roles == CREDIT else "a Submissions")
+    )
+    abort(403, f"You need {team} role for this page. Ask an administrator (Admin settings, Team roles).")
