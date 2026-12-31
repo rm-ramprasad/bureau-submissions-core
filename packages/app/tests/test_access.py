@@ -89,3 +89,10 @@ def test_submissions_gets_bureau_reporting(as_user):
 def test_administrators_pass_everywhere(make_api):
     api = make_api(tenant="nbfc_001")  # sign-in mode none: the internal user is an administrator
     assert api.get("/dashboard")[0] == 200 and api.get("/customers")[0] != 403
+
+
+def test_me_returns_the_team_roles_for_the_menu(as_user):
+    """#251: the sidebar shows the items of the user's teams, from /me."""
+    api = as_user(CREDIT_MAKER, SUBMISSIONS_CHECKER)
+    status, me = api.get("/me")
+    assert status == 200 and me["roles"] == [CREDIT_MAKER, SUBMISSIONS_CHECKER] and me["is_admin"] is False

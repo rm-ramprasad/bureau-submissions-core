@@ -192,6 +192,21 @@ const F = {
 };
 
 // ---------------------------------------------------------------- app state, flash messages
+// Team roles (#251): which menu items and background calls a user gets. The server checks the same (#250).
+// team: "S" = a Submissions role, "C" = a Credit role, "CS" = either; none = every signed-in user.
+const Team = {
+  has(user, team) {
+    if (!team) return true;
+    if (!user) return false;
+    if (user.is_admin) return true;
+    const roles = user.roles || [];
+    return (team.includes("S") && roles.some((r) => r.startsWith("SUBMISSIONS_")))
+        || (team.includes("C") && roles.some((r) => r.startsWith("CREDIT_")));
+  },
+  // where a user starts: the dashboard for Submissions, the sanctions for Credit only
+  home(user) { return Team.has(user, "S") ? "index.html" : (Team.has(user, "C") ? "customers.html" : "howto.html"); },
+};
+
 const App = {
   store: () => Alpine.store("app"),
 
@@ -291,11 +306,13 @@ document.addEventListener("alpine:init", () => {
     sessionStorage.removeItem("flash");
     if (next) Alpine.store("app").flashes.push({ ...next, id: 0 });
   } catch (e) { /* none */ }
-  Api.get("/attention").then((a) => { Alpine.store("app").attention = a; }).catch(() => {});   // the bell
   Promise.all([Api.get("/me"), Api.get("/meta"), Api.get("/health")]).then(([me, meta, health]) => {
     const s = Alpine.store("app");
     Object.assign(s, { user: me, meta, health, tenant: meta.tenant || "" });
-    if ((me.modules || []).includes("LOS")) {      // LOS: changes waiting for a checker, counted in the menu
+    const page = NAV.find((n) => n[0] === document.body.dataset.nav);
+    if (page && !Team.has(me, page[5])) { location.replace(Team.home(me)); return; }  // not this user's page
+    if (Team.has(me, "S")) Api.get("/attention").then((a) => { s.attention = a; }).catch(() => {});   // the bell
+    if ((me.modules || []).includes("LOS") && Team.has(me, "C")) {  // LOS: changes waiting for a checker
       Api.get("/los/changes", { state: "PENDING" }).then((r) => { s.losPending = r.requests.length; }).catch(() => {});
     }
     if (sessionStorage.getItem("signed-in")) {      // right after the sign-in redirect: record the login once
@@ -323,17 +340,20 @@ const ICONS = {
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
+// [key, page, label, icon, optional module, team (see Team)]; a heading is [label, null, null, null, null, team]
 const NAV = [
-  ["Main"], ["howto", "howto.html", "How to", "help"], ["dashboard", "index.html", "Dashboard", "dashboard"],
-  ["new", "batch.html", "New request", "new"], ["uploads", "uploads.html", "Uploads", "plus"],
-  ["customers", "customers.html", "Sanctions", "view"],
-  ["approvals", "approvals.html", "Approvals", "audit", "LOS"],
-  ["notdisbursed", "not-disbursed.html", "Not disbursed", "view", "LOS"],
-  ["quality", "quality.html", "Data quality", "audit"],
-  ["Reports"], ["tracker", "tracker.html", "Submission tracker", "tracker"],
-  ["tudf", "tudf.html", "File viewer", "view"], ["files", "files.html", "Submitted files", "files"],
+  ["Main"], ["howto", "howto.html", "How to", "help"],
+  ["dashboard", "index.html", "Dashboard", "dashboard", null, "S"],
+  ["new", "batch.html", "New request", "new", null, "S"], ["uploads", "uploads.html", "Uploads", "plus", null, "S"],
+  ["customers", "customers.html", "Sanctions", "view", null, "CS"],
+  ["approvals", "approvals.html", "Approvals", "audit", "LOS", "C"],
+  ["notdisbursed", "not-disbursed.html", "Not disbursed", "view", "LOS", "S"],
+  ["quality", "quality.html", "Data quality", "audit", null, "S"],
+  ["Reports"], ["tracker", "tracker.html", "Submission tracker", "tracker", null, "S"],
+  ["tudf", "tudf.html", "File viewer", "view", null, "S"], ["files", "files.html", "Submitted files", "files", null, "S"],
   ["audit", "audit.html", "Audit", "audit"],
-  ["Admin"], ["rules", "rules.html", "Rules & policies", "admin"], ["bureaus", "bureaus.html", "Bureau profiles", "admin"],
+  ["Admin"], ["rules", "rules.html", "Rules & policies", "admin", null, "S"],
+  ["bureaus", "bureaus.html", "Bureau profiles", "admin", null, "S"],
   ["admin", "admin.html", "Admin settings", "admin"],
 ];
 
@@ -343,21 +363,32 @@ function bellCount() {
   return (s.attention?.count || 0) + (s.health?.slow ? 1 : 0);
 }
 
+// One menu item. Shown only when the optional module is on for this NBFC and the user is in the item's team (#251;
+// the server refuses the others anyway).
+function navItem([key, href, label, ic, module, team], active) {
+  if (!href) return `<span class="nav-item soon" title="Coming in a later step">${icon(ic)}<span>${label}</span><em>soon</em></span>`;
+  const show = [module ? `($store.app.user?.modules || []).includes('${module}')` : "",
+                team ? `Team.has($store.app.user, '${team}')` : ""].filter(Boolean).join(" && ");
+  const count = module === "LOS" && key === "approvals"
+    ? `<span class="nav-count" x-show="$store.app.losPending" x-text="$store.app.losPending"
+              title="Changes waiting for a credit checker"></span>` : "";
+  return `<a class="nav-item ${key === active ? "active" : ""}" href="${href}"${show ? ` x-cloak x-show="${show}"` : ""}>${icon(ic)}<span>${label}</span>${count}</a>`;
+}
+
 // Wraps the page's <main> in the sidebar and top bar. <body data-nav="tracker" data-crumb="...html...">
 function renderShell() {
   const main = document.querySelector("main.content");
   if (!main) return;
   const active = document.body.dataset.nav;
-  const nav = NAV.map(([key, href, label, ic, module]) => {
-    if (!href && !label) return `<div class="nav-group">${key}</div>`;
-    if (!href) return `<span class="nav-item soon" title="Coming in a later step">${icon(ic)}<span>${label}</span><em>soon</em></span>`;
-    if (module) {  // an optional module's page: shown only when the module is on for this NBFC
-      return `<a class="nav-item ${key === active ? "active" : ""}" href="${href}" x-cloak
-        x-show="($store.app.user?.modules || []).includes('${module}')">${icon(ic)}<span>${label}</span>
-        <span class="nav-count" x-show="$store.app.losPending" x-text="$store.app.losPending"
-              title="Changes waiting for a credit checker"></span></a>`;
+  const nav = NAV.map((item) => {
+    if (!item[1] && !item[2]) {  // a heading: shown when the user can use something under it
+      const under = NAV.slice(NAV.indexOf(item) + 1);
+      const end = under.findIndex((n) => !n[1] && !n[2]);
+      const teams = (end < 0 ? under : under.slice(0, end)).map((n) => n[5]);
+      if (teams.some((t) => !t)) return `<div class="nav-group">${item[0]}</div>`;
+      return `<div class="nav-group" x-cloak x-show="${teams.map((t) => `Team.has($store.app.user, '${t}')`).join(" || ")}">${item[0]}</div>`;
     }
-    return `<a class="nav-item ${key === active ? "active" : ""}" href="${href}">${icon(ic)}<span>${label}</span></a>`;
+    return navItem(item, active);
   }).join("");
   const shell = document.createElement("div");
   shell.className = "shell";
@@ -377,9 +408,9 @@ function renderShell() {
   </aside>
   <div class="main">
     <header class="topbar">
-      <div class="crumbs"><a href="index.html">Bureau reporting</a> <span>/</span> ${document.body.dataset.crumb || ""}</div>
+      <div class="crumbs"><a :href="Team.home($store.app.user)" x-text="Team.has($store.app.user, 'S') ? 'Bureau reporting' : 'Credit'">Bureau reporting</a> <span>/</span> ${document.body.dataset.crumb || ""}</div>
       <div class="topbar-actions">
-        <div class="bell" @click.outside="$store.app.bellOpen = false" @keydown.escape="$store.app.bellOpen = false">
+        <div class="bell" x-show="Team.has($store.app.user, 'S')" @click.outside="$store.app.bellOpen = false" @keydown.escape="$store.app.bellOpen = false">
           <button type="button" class="bell-button" @click="$store.app.bellOpen = !$store.app.bellOpen"
                   :aria-label="'Needs attention: ' + bellCount()" :title="bellCount() ? bellCount() + ' item(s) need attention' : 'Nothing needs attention'">
             ${icon("bell")}<span class="bell-count" x-show="bellCount()" x-text="bellCount()"></span></button>
@@ -396,7 +427,7 @@ function renderShell() {
             <div class="bell-item muted" x-show="!bellCount()">Nothing needs attention.</div>
           </div>
         </div>
-        <a class="button" href="batch.html">${icon("plus")} New request</a>
+        <a class="button" href="batch.html" x-show="Team.has($store.app.user, 'S')">${icon("plus")} New request</a>
       </div>
     </header>
   </div>`;
