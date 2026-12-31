@@ -65,3 +65,13 @@ def test_the_repository(engine):
         repo.set_role("asha", "X", True, "admin")
     with pytest.raises(UserError, match="No user"):
         repo.set_role("ghost", CREDIT_MAKER, True, "admin")
+
+
+def test_the_admin_team_roles_offer_credit_roles_while_the_module_is_on(api):
+    roles = [r["role"] for r in api.get("/admin/roles")[1]["roles"]]
+    assert roles == ["SUBMISSIONS_MAKER", "SUBMISSIONS_CHECKER", CREDIT_MAKER, CREDIT_CHECKER]
+    assert api.post("/admin/roles/priya/CREDIT_MAKER", held=True, reason="joins credit")[1]["message"] == (
+        "Credit maker: given to priya."
+    )
+    api.post("/admin/modules/LOS", enabled=False, reason="pause")
+    assert [r["role"] for r in api.get("/admin/roles")[1]["roles"]] == ["SUBMISSIONS_MAKER", "SUBMISSIONS_CHECKER"]

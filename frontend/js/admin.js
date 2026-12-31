@@ -5,6 +5,7 @@ document.addEventListener("alpine:init", () => {
     data: null,
     versions: [],
     credit: null,  // LOS credit roles (when the LOS module is on)
+    team: null,  // team roles: Submissions, plus Credit while the LOS module is on (#249)
     templates: [],  // LOS document templates, every version
     placeholders: null,
     tplName: "",
@@ -25,6 +26,7 @@ document.addEventListener("alpine:init", () => {
         this.versions = (await Api.get("/config/versions")).versions;
         const los = (this.data.modules || []).find((m) => m.module === "LOS" && m.enabled);
         this.credit = los ? await Api.get("/los/roles") : null;
+        this.team = await Api.get("/admin/roles");
         this.templates = los ? await Api.get("/los/templates") : [];
         if (los && !this.placeholders) this.placeholders = await Api.get("/los/placeholders");
       } catch (e) { App.error(e); }
@@ -55,7 +57,7 @@ document.addEventListener("alpine:init", () => {
       const held = event.target.checked;
       const reason = prompt(`Reason for ${held ? "giving" : "taking"} ${role.label} ${held ? "to" : "from"} ${u.display_name} (kept in the audit trail):`);
       if (!reason) { event.target.checked = !held; return; }
-      await this.send(`/los/roles/${encodeURIComponent(u.username)}/${role.role}`, { held, reason });
+      await this.send(`/admin/roles/${encodeURIComponent(u.username)}/${role.role}`, { held, reason });
     },
 
     tplNames() { return [...new Set(this.templates.map((t) => t.name))]; },
