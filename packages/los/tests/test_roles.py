@@ -75,3 +75,18 @@ def test_the_admin_team_roles_offer_credit_roles_while_the_module_is_on(api):
     )
     api.post("/admin/modules/LOS", enabled=False, reason="pause")
     assert [r["role"] for r in api.get("/admin/roles")[1]["roles"]] == ["SUBMISSIONS_MAKER", "SUBMISSIONS_CHECKER"]
+
+
+def test_team_access_in_the_los(api, engine, monkeypatch):
+    """#250 with the module on: Submissions reads sanctions and the Admin page, but not the LOS changes."""
+    from app.api import auth
+
+    UserRepository(engine).set_role("ravi", "SUBMISSIONS_MAKER", True, "test")
+    monkeypatch.setattr(
+        auth, "identify", lambda config, groups=None: auth.Identity("ravi", "Ravi", None, is_admin=False)
+    )
+    assert api.get("/los/templates")[0] == 200 and api.get("/los/roles")[0] == 200  # the Admin page
+    assert api.get("/los/sanctions/999/documents")[0] != 403  # shared read (999 does not exist)
+    status, err = api.get("/los/changes")
+    assert status == 403 and "Credit role" in err["error"]
+    assert api.post("/los/changes", sanction_id=1)[0] == 403
