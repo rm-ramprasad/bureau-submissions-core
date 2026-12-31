@@ -41,9 +41,14 @@ Index(
 )
 
 
-# LOS credit roles (migration 037, ADR 0005): given on the Admin page when the LOS module is on. One user may hold both.
+# Team roles, given per user on the Admin page (one table, migration 037). A user may hold several.
+# Credit (LOS, migration 037, ADR 0005): offered only while the LOS module is on.
 CREDIT_MAKER, CREDIT_CHECKER = "CREDIT_MAKER", "CREDIT_CHECKER"
 CREDIT_ROLES = {CREDIT_MAKER: "Credit maker", CREDIT_CHECKER: "Credit checker"}
+# Submissions (bureau reporting, #249; migration 041 gave both to every existing non-administrator).
+SUBMISSIONS_MAKER, SUBMISSIONS_CHECKER = "SUBMISSIONS_MAKER", "SUBMISSIONS_CHECKER"
+SUBMISSIONS_ROLES = {SUBMISSIONS_MAKER: "Submissions maker", SUBMISSIONS_CHECKER: "Submissions checker"}
+TEAM_ROLES = {**SUBMISSIONS_ROLES, **CREDIT_ROLES}
 
 los_user_role = Table(
     "los_user_role",
@@ -156,7 +161,7 @@ class UserRepository:
         with self.engine.begin() as conn:
             conn.execute(update(app_user).where(app_user.c.username == username).values(last_login_at=self.clock()))
 
-    # ------------------------------------------------------------ LOS credit roles
+    # ------------------------------------------------------------ team roles
     def roles(self, username: str) -> set[str]:
         with self.engine.connect() as conn:
             rows = conn.execute(select(los_user_role.c.role).where(los_user_role.c.username == username.lower()))
@@ -171,8 +176,8 @@ class UserRepository:
         return out
 
     def set_role(self, username: str, role: str, held: bool, by: str) -> bool:
-        """Give or take a credit role. Returns False when nothing changed."""
-        if role not in CREDIT_ROLES:
+        """Give or take a team role. Returns False when nothing changed."""
+        if role not in TEAM_ROLES:
             raise UserError(f"Unknown role {role}")
         user = self.find(username)
         if user is None:

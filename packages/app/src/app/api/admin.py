@@ -19,9 +19,11 @@ from app.api.common import (
     svc,
 )
 from app.api.config import versioned
+from app.api.modules import enabled_for_request
 from app.enums import (
     ReportingCycle,
 )
+from app.users import CREDIT_ROLES, SUBMISSIONS_ROLES, UserError, UserRepository
 from bureau_core.enums import BureauCode
 from bureau_core.types import descriptor
 from canonical.db import utcnow
@@ -152,6 +154,57 @@ def save_bureau_profile(submission_type: str, bureau_code: str):
         f"{updated.display_name} ({submission_type.title()}) saved. Applies to files generated from now on.",
         profile=_profile_json(updated),
     )
+
+
+# ---------------------------------------------------------------- team roles (#249)
+LOS_MODULE = "LOS"  # the LOS module's name (app may not import los): its credit roles show only while it is on
+
+
+def _offered_roles() -> dict[str, str]:
+    """Submissions roles always; credit roles while the LOS module is on for the caller's NBFC."""
+    los_on = LOS_MODULE in enabled_for_request(svc().engine)
+    return {**SUBMISSIONS_ROLES, **(CREDIT_ROLES if los_on else {})}
+
+
+@bp.get("/admin/roles")
+def team_roles():
+    """Every app user with the team roles they hold (everyone may read; administrators change)."""
+    offered = _offered_roles()
+    repo = UserRepository(svc().engine)
+    held = repo.all_roles()
+    return jsonify(
+        roles=[{"role": r, "label": label} for r, label in offered.items()],
+        users=[
+            {"username": u.username, "display_name": u.display_name, "email": u.email, "is_active": u.is_active,
+             "is_admin": u.is_admin, "roles": sorted(held.get(u.username, set()) & offered.keys())}
+            for u in repo.list()
+        ],
+    )  # fmt: skip
+
+
+@bp.post("/admin/roles/<username>/<role>")
+@admin_only
+def set_team_role(username: str, role: str):
+    """Give or take a team role: {held: true | false, reason}."""
+    b = body()
+    role = role.upper()
+    offered = _offered_roles()
+    if role not in offered:
+        fail(f"Unknown role {role}", 404)
+    if not isinstance(b.get("held"), bool):
+        fail("held must be true or false")
+    reason = (b.get("reason") or "").strip()
+    if not reason:
+        fail("Give a reason for the change (it is kept in the audit trail).")
+    try:
+        changed = UserRepository(svc().engine).set_role(username, role, b["held"], current_user())
+    except UserError as exc:
+        fail(str(exc), 404)
+    if not changed:
+        return message("Nothing changed.")
+    audit.record(svc().engine, current_user(), "ROLE_GIVEN" if b["held"] else "ROLE_TAKEN", target=username.lower(),
+                 reason=reason[:500], after=role)  # fmt: skip
+    return message(f"{offered[role]}: {'given to' if b['held'] else 'taken from'} {username.lower()}.")
 
 
 @bp.get("/audit")
