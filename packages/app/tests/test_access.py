@@ -45,21 +45,31 @@ def as_user(make_api, engine, monkeypatch):
         ("/api/los/changes", "GET", CREDIT),
         ("/api/los/roles", "GET", None),
         ("/api/los/roles/ravi/CREDIT_MAKER", "POST", CREDIT),
+        ("/api/los/templates", "GET", None),
+        ("/api/config/export", "GET", None),
+        ("/api/los/sanctions/5/documents", "GET", CREDIT | SUBMISSIONS),
+        ("/api/los/sanctions/5/documents", "POST", CREDIT),
     ],
 )
 def test_what_each_call_needs(path, method, roles):
     assert needed(path, method) == roles
 
 
-def test_no_role_sees_only_the_open_pages_and_refusals_are_audited(as_user, engine):
+def test_no_role_sees_only_the_open_pages_and_refused_changes_are_audited(as_user, engine):
     api = as_user()
     assert api.get("/me")[0] == 200 and api.get("/admin/settings")[0] == 200
     status, err = api.get("/dashboard")
     assert status == 403 and "Submissions role" in err["error"]
     assert api.get("/customers")[0] == 403
+    assert api.post("/uploads/COMMERCIAL")[0] == 403
     with engine.connect() as conn:
-        rows = conn.execute(select(audit_event.c.action, audit_event.c.target)).all()
-    assert ("ROLE_DENIED", "/api/dashboard") in [tuple(r) for r in rows]
+        rows = [tuple(r) for r in conn.execute(select(audit_event.c.action, audit_event.c.target))]
+    assert rows == [("ROLE_DENIED", "/api/uploads/COMMERCIAL")]  # refused reads are not audited (background calls)
+
+
+def test_with_the_los_module_off_its_routes_stay_404(as_user):
+    api = as_user(SUBMISSIONS_CHECKER)  # this test app has no LOS module installed
+    assert api.get("/los/changes")[0] == 404
 
 
 def test_credit_only_is_kept_out_of_bureau_reporting(as_user):
@@ -71,11 +81,9 @@ def test_credit_only_is_kept_out_of_bureau_reporting(as_user):
     assert api.get("/customers")[0] != 403  # read only, shared
 
 
-def test_submissions_gets_bureau_reporting_but_not_the_los(as_user):
+def test_submissions_gets_bureau_reporting(as_user):
     api = as_user(SUBMISSIONS_CHECKER)
     assert api.get("/dashboard")[0] == 200 and api.get("/rules")[0] == 200
-    status, err = api.get("/los/changes")
-    assert status == 403 and "Credit role" in err["error"]
 
 
 def test_administrators_pass_everywhere(make_api):

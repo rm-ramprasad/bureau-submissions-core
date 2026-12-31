@@ -3,9 +3,11 @@
 Administrators may call everything. Everyone else needs a team role (Admin settings, Team roles):
 - bureau reporting (every /api route not listed below): a Submissions role;
 - the LOS (/api/los/...): a Credit role (maker or checker; the routes themselves still check which one);
-- the Customers pages (read only): a Credit or a Submissions role;
+- the Customers pages and the sanction reads they make in the LOS (read only): a Credit or a Submissions role;
 - open to every signed-in user: who am I, the menus, sign-out, health, and reading the Admin and Audit pages.
-A refused call is answered 403 with the role to ask for, and audited as ROLE_DENIED.
+With the LOS module off, /api/los/... is left to the module's own 404.
+A refused call is answered 403 with the role to ask for. A refused change (not a read) is audited as ROLE_DENIED:
+pages ask for things in the background (the bell, pending counts), and those reads would flood the audit trail.
 """
 
 from __future__ import annotations
@@ -13,14 +15,20 @@ from __future__ import annotations
 from flask import abort, current_app, g, request
 
 from app import audit
+from app.api.modules import enabled_for_request
 from app.users import CREDIT_ROLES, SUBMISSIONS_ROLES, UserRepository
 
 CREDIT, SUBMISSIONS = frozenset(CREDIT_ROLES), frozenset(SUBMISSIONS_ROLES)
 
 # Read by everyone signed in (GET only, unless said otherwise). Prefixes match whole path segments.
 OPEN_ANY_METHOD = ("/api/me", "/api/meta", "/api/session", "/api/health", "/api/status")
-OPEN_READ = ("/api/admin", "/api/config/versions", "/api/config/schema", "/api/audit", "/api/los/roles")
-SHARED_READ = ("/api/customers",)  # Credit or Submissions, read only
+OPEN_READ = (  # the Admin and Audit pages
+    "/api/admin", "/api/config/versions", "/api/config/schema", "/api/config/export", "/api/audit",
+    "/api/los/roles", "/api/los/templates", "/api/los/placeholders",
+)  # fmt: skip
+SHARED_READ = ("/api/customers", "/api/los/sanctions")  # Credit or Submissions, read only
+LOS = "/api/los"
+LOS_MODULE = "LOS"
 
 
 def _under(path: str, prefixes: tuple[str, ...]) -> bool:
@@ -32,10 +40,10 @@ def needed(path: str, method: str) -> frozenset[str] | None:
     read = method in ("GET", "HEAD", "OPTIONS")
     if _under(path, OPEN_ANY_METHOD) or (read and _under(path, OPEN_READ)):
         return None
-    if _under(path, ("/api/los",)):
-        return CREDIT
     if read and _under(path, SHARED_READ):
         return CREDIT | SUBMISSIONS
+    if _under(path, (LOS,)):
+        return CREDIT
     return SUBMISSIONS
 
 
@@ -48,9 +56,12 @@ def check() -> None:
     if roles is None:
         return
     engine = current_app.extensions["bureau_submissions"].engine
+    if _under(request.path, (LOS,)) and LOS_MODULE not in enabled_for_request(engine):
+        return  # the module's own 404, as before
     if UserRepository(engine).roles(identity.username) & roles:
         return
-    audit.record(engine, identity.username, "ROLE_DENIED", target=request.path[:200], ip=request.remote_addr)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        audit.record(engine, identity.username, "ROLE_DENIED", target=request.path[:200], ip=request.remote_addr)
     team = (
         "a Credit or a Submissions"
         if roles == CREDIT | SUBMISSIONS
