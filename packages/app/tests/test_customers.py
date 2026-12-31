@@ -141,3 +141,45 @@ def test_the_record_comes_with_its_workbook_layout_and_code_labels(api, saved):
     assert ids["columns"][0]["values"]["PAN"] == "Income Tax ID Number"
     assert body["codes"]["gender"] == {"FEMALE": "Female (1)"}  # this type's label, not commercial's
     assert body["codes"]["state_code"] == {"TAMIL_NADU": "TAMIL_NADU (33)"}  # no label: the code itself
+
+
+def test_submission_entries_show_each_request_and_the_accounts_result(api, saved):
+    """#253: the Submission entries tab: accepted, rejected (the rule's message) or excluded, newest request first."""
+    from datetime import date
+
+    from app.adjustments.tables import snapshot_adjustment_effect
+    from app.requests.tables import submission_request
+    from app.validation.tables import record_outcome, validation_finding
+    from canonical.schema import extract_snapshot
+
+    now = datetime(2026, 12, 31, 10)
+    with saved.begin() as conn:
+        for sid, day in ((1, 30), (2, 31)):
+            conn.execute(insert(extract_snapshot).values(snapshot_id=sid, tenant_id=T, submission_type="CONSUMER",
+                         as_of_date=date(2026, 11, day % 30 + 1), canonical_version="1", status="DONE",
+                         created_at=now, updated_at=now))  # fmt: skip
+            for bureau in ("CIBIL", "EQUIFAX"):
+                conn.execute(insert(submission_request).values(batch_id=f"B{sid}", tenant_id=T, run_mode="LIVE",
+                             as_of_date=date(2026, 11, 30), submission_type="CONSUMER", bureau_code=bureau,
+                             snapshot_id=sid, requested_at=now, status="DONE"))  # fmt: skip
+        conn.execute(insert(record_outcome), [
+            dict(snapshot_id=1, account_key="ACC-1", party_key="P1", outcome="ACCEPTED", reason_rule_id=None),
+            dict(snapshot_id=2, account_key="ACC-1", party_key="P1", outcome="ACCEPTED", reason_rule_id=None),
+            dict(snapshot_id=2, account_key="ACC-1", party_key="P2", outcome="REJECTED", reason_rule_id="R.PAN"),
+            dict(snapshot_id=2, account_key="ACC-2", party_key="P9", outcome="ACCEPTED", reason_rule_id=None),  # another sanction's
+        ])  # fmt: skip
+        conn.execute(insert(validation_finding).values(snapshot_id=2, rule_id="R.PAN", entity="party", account_key="ACC-1",
+                     party_key="P2", outcome="REJECT_RECORD", message="PAN is not valid"))  # fmt: skip
+        conn.execute(insert(snapshot_adjustment_effect).values(snapshot_id=1, adjustment_id=7, action="EXCLUDE",
+                                                               account_key="ACC-1"))  # fmt: skip
+    status, body = api.get("/customers/1/submissions", tenant_id=T)
+    assert status == 200 and body["accounts"] == ["ACC-1"]
+    assert [r["batch_id"] for r in body["requests"]] == ["B2", "B1"] and body["requests"][0]["bureaus"] == [
+        "CIBIL",
+        "EQUIFAX",
+    ]
+    assert body["requests"][0]["accounts"] == [
+        {"account_number": "ACC-1", "result": "REJECTED", "message": "PAN is not valid"}
+    ]
+    assert body["requests"][1]["accounts"][0]["result"] == "EXCLUDED"
+    assert api.get("/customers/2/submissions", tenant_id=T)[1]["requests"][0]["accounts"][0]["result"] == "ACCEPTED"

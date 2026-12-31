@@ -68,6 +68,7 @@ document.addEventListener("alpine:init", () => {
     hist: null,
     tab: 0,
     docs: null,  // LOS documents tab
+    subs: null,  // Submission entries tab (#253)
     docTemplate: "",
     docGuarantor: "",
     docBusy: false,
@@ -414,6 +415,13 @@ document.addEventListener("alpine:init", () => {
     },
     async downloadDocument(d) {
       try { await Api.download(`/los/documents/${d.document_id}/file`); } catch (e) { App.error(e); }
+    },
+    async showSubmissions() {  // #253: Submissions only (the server refuses others)
+      this.tab = "submissions";
+      if (this.subs) return;
+      try {
+        this.subs = await Api.get(`/customers/${F.param("id")}/submissions`, { tenant_id: this.$store.app.tenant || "" });
+      } catch (e) { App.error(e); }
     },
     async showHistory() {
       this.tab = "history";

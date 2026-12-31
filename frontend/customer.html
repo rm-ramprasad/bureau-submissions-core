@@ -52,7 +52,8 @@
         <p class="hint" x-show="!creating">First saved by <span x-text="upload(d.sanction.first_load_id)"></span>; last changed by
           <span x-text="upload(d.sanction.last_load_id)"></span>.
           <span x-show="!los">To correct it, upload a workbook with the corrected rows on the Uploads page.</span>
-          <span x-show="los">Changes are made here and saved once a credit checker approves them.</span></p>
+          <span x-show="los && Team.has($store.app.user, 'C')">Changes are made here and saved once a credit checker approves them.</span>
+          <span x-show="los && !Team.has($store.app.user, 'C')"><span class="badge">Read-only</span> The Credit team changes sanctions.</span></p>
       </div>
       <div class="row">
         <template x-if="canPropose() && !editing">
@@ -101,6 +102,8 @@
         <a href="#" :class="tab === i && 'on'" @click.prevent="openTab(i)"><span x-text="t.title"></span><span class="tab-count" x-show="editing && tabIssues(t)" x-text="tabIssues(t)" :aria-label="`${tabIssues(t)} problem(s)`"></span></a>
       </template>
       <a href="#" x-show="!creating" :class="tab === 'history' && 'on'" @click.prevent="showHistory()">History</a>
+      <a href="#" x-show="!creating && Team.has($store.app.user, 'S')" :class="tab === 'submissions' && 'on'"
+         @click.prevent="showSubmissions()">Submission entries</a>
     </div>
 
     <template x-for="(t, i) in tabs()" :key="t.title">
@@ -279,6 +282,28 @@
       </div>
     </template>
 
+    <div class="panel flush" x-show="tab === 'submissions'">
+      <div class="panel-head"><h2>Submission entries</h2></div>
+      <div class="panel-body muted" x-show="!subs">Loading…</div>
+      <div class="panel-body muted" x-show="subs && !subs.requests.length">Not in any submission yet.</div>
+      <div class="table-wrap" x-show="subs?.requests.length"><table>
+        <thead><tr><th>Request</th><th>As of</th><th>Type</th><th>Bureaus</th><th>Loan account</th><th>Result</th><th>Why</th></tr></thead>
+        <tbody>
+          <template x-for="r in subs?.requests || []" :key="r.batch_id">
+            <template x-for="a in r.accounts" :key="r.batch_id + a.account_number">
+              <tr>
+                <td><a class="mono" :href="`batch.html?id=${r.batch_id}`" x-text="r.batch_id"></a></td>
+                <td x-text="F.d(r.as_of_date)"></td><td x-text="F.title(r.submission_type)"></td>
+                <td x-text="r.bureaus.join(', ')"></td><td class="mono" x-text="a.account_number"></td>
+                <td><span class="badge" :class="'b-' + a.result" x-text="F.title(a.result)"></span></td>
+                <td x-text="a.message || ''"></td>
+              </tr>
+            </template>
+          </template>
+        </tbody>
+      </table></div>
+    </div>
+
     <div class="panel flush" x-show="tab === 'history'">
       <div class="panel-head"><h2>What changed</h2></div>
       <div class="panel-body muted" x-show="!hist">Loading…</div>
@@ -316,9 +341,9 @@
         an administrator uploads them on Admin settings.</div>
       <div class="panel-body" x-show="docs && !docs.why_not && docs.templates.length">
         <p class="hint">Made from the sanction as approved now. Every document made is kept below.</p>
-        <p><button @click="makeAll()" :disabled="docBusy">Make all documents</button>
+        <p x-show="Team.has($store.app.user, 'C')"><button @click="makeAll()" :disabled="docBusy">Make all documents</button>
           <span class="hint" x-text="`Every template in use (${docs?.templates.length}), as one zip. A guarantee made per guarantor is made for each corporate guarantor.`"></span></p>
-        <details><summary>Make one document</summary>
+        <details x-show="Team.has($store.app.user, 'C')"><summary>Make one document</summary>
         <div class="row">
           <div><label for="doc-template">Template</label>
             <select id="doc-template" x-model="docTemplate">

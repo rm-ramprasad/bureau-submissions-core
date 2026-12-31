@@ -40,6 +40,8 @@ def needed(path: str, method: str) -> frozenset[str] | None:
     read = method in ("GET", "HEAD", "OPTIONS")
     if _under(path, OPEN_ANY_METHOD) or (read and _under(path, OPEN_READ)):
         return None
+    if read and _under(path, ("/api/customers",)) and path.endswith("/submissions"):
+        return SUBMISSIONS  # a sanction's Submission entries tab (#253): bureau reporting
     if read and _under(path, SHARED_READ):
         return CREDIT | SUBMISSIONS
     if _under(path, (LOS,)):
