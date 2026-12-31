@@ -187,3 +187,70 @@ def _change_requests(engine: Engine, ids: set[int]) -> dict[int, dict[str, Any]]
         rows = conn.execute(select(r.change_request_id, r.kind, r.maker, r.made_at, r.checker, r.checked_at)
                             .where(r.change_request_id.in_(sorted(ids)))).mappings().all()  # fmt: skip
     return {row["change_request_id"]: dict(row) for row in rows}
+
+
+SUBMISSION_ROWS = 24  # requests shown on the Submission entries tab, newest first
+
+
+@bp.get("/customers/<int:sanction_id>/submissions")
+def customer_submissions(sanction_id: int):
+    """Submission entries (#253, Submissions only): each request whose snapshot held the sanction's loan accounts,
+    newest first, with each account's result there: accepted, rejected (the rule's message) or excluded by a user."""
+    from app.adjustments.tables import snapshot_adjustment_effect
+    from app.requests.tables import submission_request
+    from app.validation.tables import record_outcome, validation_finding
+
+    s = svc()
+    tenant_id = _tenant(request.args.get("tenant_id"))
+    _sanction(s.engine, tenant_id, sanction_id)
+    a, o, r = dm_sanction_account.c, record_outcome.c, submission_request.c
+    f, e = validation_finding.c, snapshot_adjustment_effect.c
+    with s.engine.connect() as conn:
+        numbers = list(conn.execute(select(a.account_number).where(a.sanction_id == sanction_id)).scalars())
+        if not numbers:
+            return jsonify(requests=[], accounts=[])
+        reqs = conn.execute(
+            select(r.request_id, r.batch_id, r.as_of_date, r.submission_type, r.bureau_code, r.status, r.snapshot_id)
+            .where(r.tenant_id == tenant_id, r.snapshot_id.in_(
+                select(o.snapshot_id).where(o.account_key.in_(numbers)).distinct()))
+            .order_by(r.request_id.desc())
+        ).mappings().all()  # fmt: skip
+        snaps = list(dict.fromkeys(x["snapshot_id"] for x in reqs))[:SUBMISSION_ROWS]
+        outcomes = conn.execute(select(o.snapshot_id, o.account_key, o.outcome, o.reason_rule_id).where(
+            o.snapshot_id.in_(snaps or [-1]), o.account_key.in_(numbers))).mappings().all()  # fmt: skip
+        messages = {
+            (m["snapshot_id"], m["account_key"], m["rule_id"]): m["message"]
+            for m in conn.execute(
+                select(f.snapshot_id, f.account_key, f.rule_id, f.message).where(
+                    f.snapshot_id.in_(snaps or [-1]), f.account_key.in_(numbers)
+                )
+            ).mappings()
+        }
+        excluded = {
+            (x.snapshot_id, x.account_key)
+            for x in conn.execute(
+                select(e.snapshot_id, e.account_key).where(
+                    e.snapshot_id.in_(snaps or [-1]), e.account_key.in_(numbers), e.action.like("EXCLUDE%")
+                )
+            )
+        }
+    per: dict[tuple[int, str], dict[str, Any]] = {}
+    for x in outcomes:  # one row per party of an account: the account is rejected when any party is
+        key = (x["snapshot_id"], x["account_key"])
+        got = per.setdefault(key, {"account_number": x["account_key"], "result": "ACCEPTED", "message": None})
+        if x["outcome"] != "ACCEPTED" and got["result"] == "ACCEPTED":
+            got["result"] = "REJECTED"
+            got["message"] = messages.get((*key, x["reason_rule_id"])) or x["reason_rule_id"]
+    for key in excluded:
+        per[key] = {"account_number": key[1], "result": "EXCLUDED", "message": "Left out by a user (exclusion)"}
+    out = []
+    for snap in snaps:
+        rows = [v for (sid, _), v in sorted(per.items()) if sid == snap]
+        first = next(x for x in reqs if x["snapshot_id"] == snap)
+        out.append({
+            "batch_id": first["batch_id"], "as_of_date": first["as_of_date"].isoformat(),
+            "submission_type": first["submission_type"],
+            "bureaus": sorted({x["bureau_code"] for x in reqs if x["snapshot_id"] == snap and x["bureau_code"]}),
+            "status": first["status"], "accounts": rows,
+        })  # fmt: skip
+    return jsonify(requests=out, accounts=numbers)

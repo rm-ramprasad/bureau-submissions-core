@@ -96,3 +96,8 @@ def test_me_returns_the_team_roles_for_the_menu(as_user):
     api = as_user(CREDIT_MAKER, SUBMISSIONS_CHECKER)
     status, me = api.get("/me")
     assert status == 200 and me["roles"] == [CREDIT_MAKER, SUBMISSIONS_CHECKER] and me["is_admin"] is False
+
+
+def test_the_submission_entries_tab_is_for_submissions_only():
+    assert needed("/api/customers/5/submissions", "GET") == SUBMISSIONS
+    assert needed("/api/customers/5/history", "GET") == CREDIT | SUBMISSIONS
