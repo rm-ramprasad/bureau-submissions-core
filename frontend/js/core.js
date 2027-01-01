@@ -345,20 +345,27 @@ const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"
 
 // [key, page, label, icon, optional module, team (see Team)]; a heading is [label, null, null, null, null, team]
 const NAV = [
-  ["Main"], ["howto", "howto.html", "How to", "help"],
-  ["dashboard", "index.html", "Dashboard", "dashboard", null, "S"],
-  ["new", "batch.html", "New request", "new", null, "S"], ["uploads", "uploads.html", "Uploads", "plus", null, "S"],
-  ["customers", "customers.html", "Sanctions", "view", null, "CS"],
+  ["General"], ["howto", "howto.html", "How to", "help"],
+  // Credit (LOS): sanctions are shown to Submissions too, read-only (#253)
+  ["Credit"], ["customers", "customers.html", "Sanctions", "view", null, "CS"],
   ["approvals", "approvals.html", "Approvals", "audit", "LOS", "C"],
+  ["Bureau reporting"], ["dashboard", "index.html", "Dashboard", "dashboard", null, "S"],
+  ["new", "batch.html", "New request", "new", null, "S"], ["uploads", "uploads.html", "Uploads", "plus", null, "S"],
   ["notdisbursed", "not-disbursed.html", "Not disbursed", "view", "LOS", "S"],
   ["quality", "quality.html", "Data quality", "audit", null, "S"],
-  ["Reports"], ["tracker", "tracker.html", "Submission tracker", "tracker", null, "S"],
+  ["tracker", "tracker.html", "Submission tracker", "tracker", null, "S"],
   ["tudf", "tudf.html", "File viewer", "view", null, "S"], ["files", "files.html", "Submitted files", "files", null, "S"],
-  ["audit", "audit.html", "Audit", "audit"],
-  ["Admin"], ["rules", "rules.html", "Rules & policies", "admin", null, "S"],
+  ["rules", "rules.html", "Rules & policies", "admin", null, "S"],
   ["bureaus", "bureaus.html", "Bureau profiles", "admin", null, "S"],
-  ["admin", "admin.html", "Admin settings", "admin"],
+  ["Admin"], ["audit", "audit.html", "Audit", "audit"], ["admin", "admin.html", "Admin settings", "admin"],
 ];
+
+// The sidebar heading a page sits under ("Credit", "Bureau reporting", ...): the breadcrumb starts with it.
+function navGroup(key) {
+  let group = null;
+  for (const n of NAV) { if (!n[1] && !n[2]) group = n[0]; else if (n[0] === key) return group; }
+  return null;
+}
 
 // The bell's count: items needing attention plus a slow queue.
 function bellCount() {
@@ -396,6 +403,10 @@ function renderShell() {
     }
     return navItem(item, active);
   }).join("");
+  // the breadcrumb names the page's own group (Credit or Bureau reporting); other pages name the user's team
+  const group = navGroup(active);
+  const crumbRoot = group === "Credit" || group === "Bureau reporting" ? `'${group}'`
+    : "Team.has($store.app.user, 'S') ? 'Bureau reporting' : 'Credit'";
   const shell = document.createElement("div");
   shell.className = "shell";
   shell.setAttribute("x-data", "{}");
@@ -414,7 +425,7 @@ function renderShell() {
   </aside>
   <div class="main">
     <header class="topbar">
-      <div class="crumbs"><a :href="Team.home($store.app.user)" x-text="Team.has($store.app.user, 'S') ? 'Bureau reporting' : 'Credit'">Bureau reporting</a> <span>/</span> ${document.body.dataset.crumb || ""}</div>
+      <div class="crumbs"><a :href="Team.home($store.app.user)" x-text="${crumbRoot}">Bureau reporting</a> <span>/</span> ${document.body.dataset.crumb || ""}</div>
       <div class="topbar-actions">
         <div class="bell" x-show="Team.has($store.app.user, 'S')" @click.outside="$store.app.bellOpen = false" @keydown.escape="$store.app.bellOpen = false">
           <button type="button" class="bell-button" @click="$store.app.bellOpen = !$store.app.bellOpen"
