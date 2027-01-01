@@ -297,6 +297,21 @@ const Splash = {
 const JUST_SIGNED_IN = (() => { try { return !!sessionStorage.getItem("signed-in"); } catch (e) { return false; } })();
 if (JUST_SIGNED_IN && document.body) Splash.show("Signing you in…");
 
+// Until the server says who the user is, the menu and page cannot be drawn for them: cover the page with the splash
+// instead of a half-drawn one. Shown only if the answer takes over 0.4 s (no flicker when warm); after 4 s, say why:
+// after a deploy or a quiet spell the app starts up first (Azure consumption plan; owner 2027-01-01: worth the wait).
+const Loading = {
+  ready: false,
+  start() {
+    setTimeout(() => { if (!this.ready && !Splash.el) Splash.show("Loading…"); }, 400);
+    setTimeout(() => {
+      if (!this.ready && Splash.el) Splash.show("Starting up: the first visit after a quiet spell takes up to 20 seconds…");
+    }, 4000);
+  },
+  done() { this.ready = true; },
+};
+if (document.body && !JUST_SIGNED_IN) Loading.start();
+
 document.addEventListener("alpine:init", () => {
   try { localStorage.removeItem("tenant"); } catch (e) { /* none */ }     // left over from the NBFC selector
   Alpine.store("app", { tenant: "", meta: null, user: null, health: null, attention: null, bellOpen: false, flashes: [],
@@ -310,7 +325,9 @@ document.addEventListener("alpine:init", () => {
     const s = Alpine.store("app");
     Object.assign(s, { user: me, meta, health, tenant: meta.tenant || "" });
     const page = NAV.find((n) => n[0] === document.body.dataset.nav);
-    if (page && !Team.has(me, page[5])) { location.replace(Team.home(me)); return; }  // not this user's page
+    if (page && !Team.has(me, page[5])) { location.replace(Team.home(me)); return; }  // not this user's page: splash stays
+    Loading.done();
+    if (!JUST_SIGNED_IN) Splash.hide();
     if (Team.has(me, "S")) Api.get("/attention").then((a) => { s.attention = a; }).catch(() => {});   // the bell
     if (Team.has(me, "C")) {  // Ask Credit to fix (#253): open requests, counted on Sanctions
       Api.get("/fix-requests").then((r) => { s.fixOpen = r.requests.length; }).catch(() => {});
@@ -323,7 +340,7 @@ document.addEventListener("alpine:init", () => {
       Api.post("/session").catch(() => {});        // after /me, so the welcome shows the previous sign-in
       Splash.welcome(me);
     }
-  }).catch((e) => { Splash.hide(); if (e.status !== 403) App.error(e); });
+  }).catch((e) => { Loading.done(); Splash.hide(); if (e.status !== 403) App.error(e); });
 });
 
 // ---------------------------------------------------------------- page shell
