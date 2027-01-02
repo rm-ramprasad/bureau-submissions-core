@@ -733,6 +733,44 @@ def test_outside_the_groups_is_refused_unless_the_switch_over_fallback_lets_an_a
     assert actions(engine).count("LOGIN_DENIED") == 2
 
 
+CREDIT_GROUP, SUBS_GROUP = "c0ffee00-0000-0000-0000-00000000c0de", "5ub5ub00-0000-0000-0000-00000000c0de"
+
+
+def test_team_groups_give_both_roles_at_sign_in_and_hand_changes_stick(grouped, engine):
+    """#268: a team group lets the user in and gives both roles of the team; leaving takes back only those."""
+    from app.users import CREDIT_CHECKER, CREDIT_MAKER, SUBMISSIONS_CHECKER, SUBMISSIONS_MAKER
+
+    api = grouped(credit_group=CREDIT_GROUP, submissions_group=SUBS_GROUP)
+    who = {"preferred_username": "risk.head@company.in"}
+    status, me = api.get("/me", headers=bearer(groups=[CREDIT_GROUP, SUBS_GROUP.upper()], **who))
+    assert status == 200 and me["roles"] == sorted(
+        [CREDIT_CHECKER, CREDIT_MAKER, SUBMISSIONS_CHECKER, SUBMISSIONS_MAKER]
+    )
+    assert actions(engine).count("ROLE_GIVEN") == 4
+    repo = UserRepository(engine)
+    repo.set_role("risk.head", CREDIT_MAKER, False, "admin")  # an administrator takes one away by hand
+    repo.set_role("risk.head", SUBMISSIONS_MAKER, False, "admin")
+    repo.set_role("risk.head", SUBMISSIONS_MAKER, True, "admin")  # ... and gives one back by hand
+    me = api.get("/me", headers=bearer(groups=[CREDIT_GROUP, SUBS_GROUP], **who))[1]
+    assert CREDIT_MAKER not in me["roles"] and SUBMISSIONS_MAKER in me["roles"]  # the sign-in does not undo either
+    me = api.get("/me", headers=bearer(groups=[CREDIT_GROUP], **who))[1]  # left the Submissions group
+    assert me["roles"] == [CREDIT_CHECKER, SUBMISSIONS_MAKER]  # the group's checker went; the hand-given maker stays
+    status, me = api.get(
+        "/me", headers=bearer(groups=["other"], **who)
+    )  # in no group: the fallback lets an app user in
+    assert status == 200 and me["roles"] == [SUBMISSIONS_MAKER]
+
+
+def test_without_team_groups_roles_are_left_alone(grouped, engine):
+    from app.users import CREDIT_MAKER
+
+    api = grouped()  # no team group set: the sign-in never touches roles (hand-given only, as before #268)
+    name = api.get("/me", headers=bearer(groups=[USERS_GROUP]))[1]["username"]
+    UserRepository(engine).set_role(name, CREDIT_MAKER, True, "admin")
+    assert api.get("/me", headers=bearer(groups=[USERS_GROUP]))[1]["roles"] == [CREDIT_MAKER]
+    assert "ROLE_TAKEN" not in actions(engine)
+
+
 def test_a_user_disabled_in_the_app_stays_out_even_in_the_group(grouped, engine):
     repo = UserRepository(engine)
     repo.add("asha.k", "Asha K", "asha.k@company.in")

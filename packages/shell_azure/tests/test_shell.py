@@ -22,6 +22,11 @@ def test_settings_from_the_environment(tmp_path):
                                  "SUBMISSIONS_APP_USER_FALLBACK": "0", "SUBMISSIONS_RETENTION_DAYS": "30"})  # fmt: skip
     assert (s.dispatch, s.auth, s.entra_admin_group_id, s.app_user_fallback) == ("queue", "entra", "abc", False)
     assert s.retention_days == 30 and s.source_database_url == "sqlite://"
+    teams = Settings.from_env(
+        ENV | {"SUBMISSIONS_ENTRA_CREDIT_GROUP_ID": "C1", "SUBMISSIONS_ENTRA_SUBMISSIONS_GROUP_ID": "S1"}
+    )
+    groups = teams.sign_in()[1]  # #268: the team groups reach the sign-in check, lower case
+    assert (groups.credit, groups.submissions) == ("c1", "s1") and groups.teams({"s1"}) == frozenset({"SUBMISSIONS"})
     with pytest.raises(RuntimeError, match="SUBMISSIONS_DATABASE_URL"):
         Settings.from_env({"SUBMISSIONS_TENANT": "x"})
     with pytest.raises(RuntimeError, match="SUBMISSIONS_TENANT"):

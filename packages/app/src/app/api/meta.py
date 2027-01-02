@@ -39,6 +39,8 @@ from canonical.db import utcnow
 def me():
     i = g.identity
     user = UserRepository(svc().engine).find(i.username) if i.email else None
+    if i.teams is not None and user is not None:  # team roles from Entra groups, on each page load (#268)
+        _sync_team_roles(i.username, i.teams)
     return jsonify(
         username=i.username,
         display_name=i.display_name,
@@ -48,6 +50,14 @@ def me():
         roles=sorted(UserRepository(svc().engine).roles(i.username)),  # team roles: the menu shows the user's (#251)
         last_login_at=user.last_login_at if user else None,
     )  # the previous sign-in, for the welcome
+
+
+def _sync_team_roles(username: str, teams: frozenset[str]) -> None:
+    given, taken = UserRepository(svc().engine).sync_team_roles(username, teams)
+    for action, roles in (("ROLE_GIVEN", given), ("ROLE_TAKEN", taken)):
+        for role in roles:
+            audit.record(svc().engine, "sign-in", action, target=username, after=role,
+                         reason="from group" if action == "ROLE_GIVEN" else "left the group")  # fmt: skip
 
 
 @bp.post("/session")
