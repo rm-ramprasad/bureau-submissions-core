@@ -229,7 +229,8 @@ def identify(config: OidcConfig | None, groups: Groups = Groups()) -> Identity:
             claims.get("_claim_names") or {}
         )  # over 200 groups: Entra leaves the list out
         log_reason = "groups claim overage" if overage else "not in the groups"
-        is_admin = bool(groups.admin and groups.admin in member_of)
+        # without an Admins group (team groups only), administrators stay as marked on the Admin page
+        is_admin = bool(groups.admin in member_of) if groups.admin else bool(user and user.is_admin)
         teams = None if overage else groups.teams(member_of)  # overage: the list is missing, so leave roles alone
         if is_admin or (groups.user and groups.user in member_of) or teams:
             if user is None:

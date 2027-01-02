@@ -698,9 +698,7 @@ def grouped(make_api, monkeypatch):
             auth="entra",
             entra_tenant_id=TENANT_ID,
             entra_client_id=CLIENT_ID,
-            entra_user_group_id=USERS_GROUP,
-            entra_admin_group_id=ADMINS_GROUP,
-            **kw,
+            **({"entra_user_group_id": USERS_GROUP, "entra_admin_group_id": ADMINS_GROUP} | kw),
         )
 
     return make
@@ -736,10 +734,12 @@ def test_outside_the_groups_is_refused_unless_the_switch_over_fallback_lets_an_a
 CREDIT_GROUP, SUBS_GROUP = "c0ffee00-0000-0000-0000-00000000c0de", "5ub5ub00-0000-0000-0000-00000000c0de"
 
 
-def test_team_groups_give_both_roles_at_sign_in_and_hand_changes_stick(grouped, engine):
+def test_team_groups_give_both_roles_at_sign_in_and_hand_changes_stick(grouped, engine, monkeypatch):
     """#268: a team group lets the user in and gives both roles of the team; leaving takes back only those."""
+    from app.api import access
     from app.users import CREDIT_CHECKER, CREDIT_MAKER, SUBMISSIONS_CHECKER, SUBMISSIONS_MAKER
 
+    monkeypatch.setattr(access, "enabled_for_request", lambda engine: ["LOS"])  # Credit roles need the LOS on
     api = grouped(credit_group=CREDIT_GROUP, submissions_group=SUBS_GROUP)
     who = {"preferred_username": "risk.head@company.in"}
     status, me = api.get("/me", headers=bearer(groups=[CREDIT_GROUP, SUBS_GROUP.upper()], **who))
@@ -759,6 +759,38 @@ def test_team_groups_give_both_roles_at_sign_in_and_hand_changes_stick(grouped, 
         "/me", headers=bearer(groups=["other"], **who)
     )  # in no group: the fallback lets an app user in
     assert status == 200 and me["roles"] == [SUBMISSIONS_MAKER]
+
+
+def test_team_group_sync_runs_on_every_call_and_leaves_credit_alone_while_the_los_is_off(grouped, engine):
+    """Review of #269: leaving a group takes effect on the next call, not only on a page load; the Credit group gives
+    nothing while the LOS module is off (its roles are not on the Admin page then)."""
+    from app.users import SUBMISSIONS_MAKER
+
+    api = grouped(credit_group=CREDIT_GROUP, submissions_group=SUBS_GROUP)
+    who = {"preferred_username": "mira@company.in"}
+    assert api.get("/me", headers=bearer(groups=[CREDIT_GROUP, SUBS_GROUP], **who))[1]["roles"] == [
+        "SUBMISSIONS_CHECKER", SUBMISSIONS_MAKER]  # no Credit roles: LOS off  # fmt: skip
+    status, _ = api.get("/requests", headers=bearer(groups=[CREDIT_GROUP], **who))  # left Submissions; no /me
+    assert status == 403 and UserRepository(engine).roles("mira") == set()
+
+
+def test_team_groups_without_an_admins_group_keep_administrators(grouped, engine):
+    """Review of #269: with team groups but no Admins group, administrators stay as marked in the app."""
+    UserRepository(engine).add("asha.k", "Asha K", "asha.k@company.in", is_admin=True)
+    api = grouped(credit_group=CREDIT_GROUP, entra_admin_group_id=None)
+    assert api.get("/me", headers=bearer(groups=[CREDIT_GROUP]))[1]["is_admin"] is True
+
+
+def test_the_group_never_gives_back_a_role_taken_away_by_hand_nor_fails_when_it_is_held(engine):
+    from app.users import SUBMISSIONS, SUBMISSIONS_MAKER
+
+    repo = UserRepository(engine)
+    repo.add("asha.k", "Asha K", "asha.k@company.in")
+    assert repo._give_from_group("asha.k", SUBMISSIONS_MAKER) is True
+    assert repo._give_from_group("asha.k", SUBMISSIONS_MAKER) is False  # two requests at once: the second adds nothing
+    repo.set_role("asha.k", SUBMISSIONS_MAKER, False, "admin")
+    assert repo._give_from_group("asha.k", SUBMISSIONS_MAKER) is False  # taken away by hand
+    assert repo.sync_team_roles("asha.k", frozenset({SUBMISSIONS})) == (("SUBMISSIONS_CHECKER",), ())
 
 
 def test_without_team_groups_roles_are_left_alone(grouped, engine):

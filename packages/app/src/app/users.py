@@ -13,7 +13,21 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
 
-from sqlalchemy import Boolean, Column, DateTime, Engine, ForeignKey, Index, String, Table, delete, select, update
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Engine,
+    ForeignKey,
+    Index,
+    String,
+    Table,
+    delete,
+    exists,
+    literal,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 
 from canonical.db import metadata, utcnow
@@ -213,26 +227,47 @@ class UserRepository:
                     username=user.username, role=role, removed_by=by[:100], removed_at=self.clock()))  # fmt: skip
         return True
 
-    def sync_team_roles(self, username: str, teams: frozenset[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
-        """At sign-in (#268): `teams` = the team groups the user is in. Gives both roles of each, except roles an
-        administrator took away by hand; takes away roles the sign-in gave for a team whose group the user left.
-        Roles given by hand are never taken away. Returns (given, taken)."""
+    def sync_team_roles(self, username: str, teams: frozenset[str], managed: set[str] | None = None
+                        ) -> tuple[tuple[str, ...], tuple[str, ...]]:  # fmt: skip
+        """At sign-in (#268): `teams` = the team groups the user is in; `managed` = the teams to sync (all by
+        default). Gives both roles of each, except roles an administrator took away by hand; takes away roles the
+        sign-in gave for a team whose group the user left. Roles given by hand are never taken away.
+        Returns (given, taken). Safe when two requests sync at once, or an administrator changes a role meanwhile:
+        a role is added only if it is neither held nor taken away by hand, in one statement."""
         name = username.lower()
-        r, removed = los_user_role.c, team_role_removed.c
+        r = los_user_role.c
         given: set[str] = set()
         taken: set[str] = set()
-        with self.engine.begin() as conn:
+        with self.engine.connect() as conn:
             held = {
                 row.role: row.granted_by for row in conn.execute(select(r.role, r.granted_by).where(r.username == name))
             }
-            away = set(conn.execute(select(removed.role).where(removed.username == name)).scalars())
-            for team, roles in TEAMS.items():
-                for role in roles:
-                    if team in teams and role not in held and role not in away:
-                        conn.execute(los_user_role.insert().values(
-                            username=name, role=role, granted_by=BY_GROUP, granted_at=self.clock()))  # fmt: skip
+        for team, roles in TEAMS.items():
+            if managed is not None and team not in managed:
+                continue
+            for role in roles:
+                if team in teams and role not in held:
+                    if self._give_from_group(name, role):
                         given.add(role)
-                    elif team not in teams and held.get(role) == BY_GROUP:
-                        conn.execute(delete(los_user_role).where(r.username == name, r.role == role))
+                elif team not in teams and held.get(role) == BY_GROUP:
+                    with self.engine.begin() as conn:
+                        gone = conn.execute(delete(los_user_role).where(
+                            r.username == name, r.role == role, r.granted_by == BY_GROUP)).rowcount  # fmt: skip
+                    if gone:
                         taken.add(role)
         return tuple(sorted(given)), tuple(sorted(taken))
+
+    def _give_from_group(self, name: str, role: str) -> bool:
+        """Insert the role unless it is held or was taken away by hand, as one statement; False when not added."""
+        r, removed = los_user_role.c, team_role_removed.c
+        source = select(literal(name), literal(role), literal(BY_GROUP), literal(self.clock())).where(
+            ~exists().where(r.username == name, r.role == role),
+            ~exists().where(removed.username == name, removed.role == role),
+        )
+        try:
+            with self.engine.begin() as conn:
+                added = conn.execute(los_user_role.insert().from_select(
+                    ["username", "role", "granted_by", "granted_at"], source)).rowcount  # fmt: skip
+        except IntegrityError:  # another request added it a moment earlier
+            return False
+        return bool(added)

@@ -52,6 +52,7 @@ def create_app(services: ApiServices, identify: IdentityProvider, frontend_dir: 
             g.correlation = correlation(request.headers.get("X-Request-Id"))  # one id per HTTP request in the logs
             g.correlation.__enter__()
             g.identity = identify()
+            access.sync_teams()  # team roles from Entra groups (#268)
             access.check()  # team roles (#250)
 
     @app.teardown_request
