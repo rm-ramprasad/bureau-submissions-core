@@ -282,6 +282,47 @@ def apr(amount: Any, upfront: Decimal, emi_count: Any, emi_amount: Any, frequenc
     return Decimal(str(yearly)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _fee_amount(f: dict[str, Any], amount: Any) -> Decimal | None:
+    """A fee in rupees: its amount, or its percent of the sanctioned amount."""
+    if f.get("amount") is not None:
+        return Decimal(str(f["amount"]))
+    if f.get("fee_percent") is not None and amount is not None:
+        return (Decimal(str(amount)) * Decimal(str(f["fee_percent"])) / 100).quantize(Decimal("0.01"))
+    return None
+
+
+def _upfront(fees: list[dict[str, Any]], amount: Any) -> Decimal:
+    """The fees counted towards the APR, with GST where it is extra."""
+    return sum((a * (1 + GST_RATE if f.get("gst_extra") else 1) for f in fees
+                if f.get("include_in_apr") and (a := _fee_amount(f, amount)) is not None), Decimal(0))  # fmt: skip
+
+
+def apr_missing(amount: Any, emi_count: Any, emi_amount: Any, frequency: Any) -> str | None:
+    """Why the APR cannot be worked out, in plain words; None when it can be tried."""
+    gaps = [name for name, v in (("sanctioned amount", amount), ("number of EMIs", emi_count),
+                                 ("EMI amount", emi_amount)) if v in (None, "", 0)]  # fmt: skip
+    if not PERIODS_PER_YEAR.get(_text(frequency).upper()):
+        gaps.append("repayment frequency")
+    return f"Needs the {', '.join(gaps)}." if gaps else None
+
+
+def sanction_apr(conn: Connection, sanction_id: int) -> list[dict[str, Any]]:
+    """The APR of each terms row, as documents work it out (the first row is the one documents use), for the
+    Sanctions page: [{seq, apr, reason}], reason saying what is missing when apr is None."""
+    s = conn.execute(select(dm_sanction.c.payment_frequency).where(dm_sanction.c.sanction_id == sanction_id)).first()
+    frequency = s.payment_frequency if s else None
+    fees = _rows(conn, dm_sanction_fee, sanction_id)
+    out = []
+    for t in _rows(conn, dm_sanction_terms, sanction_id):
+        amount, count, emi = t.get("sanctioned_amount"), t.get("emi_count"), t.get("emi_amount")
+        reason = apr_missing(amount, count, emi, frequency)
+        rate = None if reason else apr(amount, _upfront(fees, amount), count, emi, frequency)
+        if rate is None and not reason:
+            reason = "The EMIs do not repay more than the amount paid out."
+        out.append({"seq": t.get("seq"), "apr": None if rate is None else str(rate), "reason": reason})
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ the data
 ACRONYMS = {"LLP", "HUF", "SHG", "AOP", "NA"}
 
@@ -341,16 +382,12 @@ def document_data(conn: Connection, sanction_id: int, *, today: date | None = No
     amount = terms.get("sanctioned_amount")
 
     def fee_amount(f: dict[str, Any]) -> Decimal | None:
-        if f.get("amount") is not None:
-            return Decimal(str(f["amount"]))
-        if f.get("fee_percent") is not None and amount is not None:
-            return (Decimal(str(amount)) * Decimal(str(f["fee_percent"])) / 100).quantize(Decimal("0.01"))
-        return None
+        return _fee_amount(f, amount)
 
     total = sum((a for f in fees if (a := fee_amount(f)) is not None), Decimal(0))
-    upfront = sum((a * (1 + GST_RATE if f.get("gst_extra") else 1) for f in fees
-                   if f.get("include_in_apr") and (a := fee_amount(f)) is not None), Decimal(0))  # fmt: skip
-    rate = apr(amount, upfront, terms.get("emi_count"), terms.get("emi_amount"), s.get("payment_frequency"))
+    rate = apr(
+        amount, _upfront(fees, amount), terms.get("emi_count"), terms.get("emi_amount"), s.get("payment_frequency")
+    )
     signed = terms.get("execution_date")
     execution: date = signed if isinstance(signed, date) else today
     borrower_name = _text(s.get("full_name"))

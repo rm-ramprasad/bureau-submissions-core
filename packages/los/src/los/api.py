@@ -187,8 +187,16 @@ def edit_form(sanction_id: int) -> Any:
         sanction_id=sanction_id, sanction_reference_number=sanction["sanction_reference_number"],
         status=sanction["status"], row_version=sanction["row_version"], editable=reason is None, reason=reason,
         pending=pending[0] if pending else None, fields=changes.editable_fields(), required=entry_checks.required_fields(NEW_SANCTION_TYPE),
-        roles=sorted(UserRepository(svc().engine).roles(current_user())),
+        roles=sorted(UserRepository(svc().engine).roles(current_user())), apr=_apr(sanction_id),
     )  # fmt: skip
+
+
+def _apr(sanction_id: int) -> list[dict[str, Any]]:
+    """The calculated APR of each terms row, shown on the Terms card (same method as documents, ADR 0006)."""
+    from los import documents
+
+    with svc().engine.connect() as conn:
+        return documents.sanction_apr(conn, sanction_id)
 
 
 @bp.post("/changes")
