@@ -223,6 +223,14 @@
                           </div>
                         </div>
                       </template>
+                      <div x-show="tb.list === 'terms' && !editing && aprOf(r)">
+                        <p class="group-title">Calculated</p>
+                        <div class="field-grid four"><div class="field">
+                          <div class="field-label" title="Worked out as in the documents (ADR 0006): the yearly rate at which the EMIs repay the sanctioned amount less the fees ticked 'In the APR'">Annual percentage rate (APR), %</div>
+                          <div class="field-value" x-text="aprOf(r)?.apr ?? '—'"></div>
+                          <small class="muted" x-show="aprOf(r)?.reason" x-text="aprOf(r)?.reason"></small>
+                        </div></div>
+                      </div>
                     </div>
                   </div>
                 </template>

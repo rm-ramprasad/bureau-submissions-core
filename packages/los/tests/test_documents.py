@@ -56,6 +56,11 @@ def test_apr():
     assert doc.apr(None, Decimal(0), 12, 1, "MONTHLY") is None and doc.apr(100, Decimal(0), 1, 50, "MONTHLY") is None
 
 
+def test_apr_missing():
+    assert doc.apr_missing(1000000, 12, 88849, "MONTHLY") is None
+    assert doc.apr_missing(1000000, None, 88849, "") == "Needs the number of EMIs, repayment frequency."
+
+
 def test_the_data_of_a_sanction(engine):
     apply_upload(engine, "nbfc_001", 1, [SanctionIn("ZN/1", PersonIn("ENTITY", {
         "full_name": "Zen Ltd", "legal_constitution": "PRIVATE_LIMITED", "payment_frequency": "MONTHLY"},
@@ -97,6 +102,8 @@ def test_the_data_of_a_sanction(engine):
     assert (d["primary_security"], d["collateral_security"], d["hypothecated_assets"]) == ("Stock", "Land", "CNC lathe")
     with engine.connect() as conn:
         assert doc.document_data(conn, sid, guarantor_number=2)["guarantor"]["name"] == "Kumar Holdings"
+    with engine.connect() as conn:  # the Sanctions page shows the same APR as the documents (terms row 1)
+        assert doc.sanction_apr(conn, sid) == [{"seq": 1, "apr": d["apr"], "reason": None}]
     for name, items in doc.LISTS.items():
         assert all(set(row) == {p.name for p in items} for row in d[name]), name
     assert d["borrower_name"] == "Zen Ltd" and d["borrower_constitution"] == "Private Limited"

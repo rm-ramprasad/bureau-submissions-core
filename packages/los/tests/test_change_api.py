@@ -52,6 +52,7 @@ def test_maker_proposes_and_checker_approves(setup, engine):
 
     status, form = maker.get(f"/los/sanctions/{sid}/edit")
     assert status == 200 and form["editable"] and form["roles"] == [CREDIT_MAKER] and form["row_version"] == 1
+    assert all({"seq", "apr", "reason"} <= set(a) for a in form["apr"])  # the calculated APR of each terms row
     assert "full_name" in form["fields"]["sanction"] and "dm_sanction_address" in form["fields"]["lists"]
     assert form["fields"]["list_names"]["addresses"] == "dm_sanction_address"  # the page's list name -> table
     assert form["fields"]["list_names"]["guarantors"] == "dm_sanction_guarantor"

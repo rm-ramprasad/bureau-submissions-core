@@ -280,6 +280,7 @@ document.addEventListener("alpine:init", () => {
       const rest = tb.columns.filter((c) => !used.has(c.name));
       return rest.length ? [...out, { title: "Other", columns: rest }] : out;
     },
+    aprOf(r) { return (this.los?.apr || []).find((a) => String(a.seq) === String(r.seq)) || null; },  // LOS: calculated APR
     cardRows(tb) { return this.editing && !tb.readonly ? this.editRows(tb) : this.rowsOf(tb); },
     cardNoun(tb) { return { securities: "a security", guarantors: "a guarantor", relationships: "a related party", terms: "terms" }[tb.list] || "a row"; },
     cardTitle(tb, r) {
