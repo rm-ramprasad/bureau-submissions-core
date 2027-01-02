@@ -40,7 +40,7 @@ from flask import abort, current_app, g, request
 from sqlalchemy.exc import IntegrityError
 
 from app import audit
-from app.users import UserError, UserRepository
+from app.users import CREDIT, SUBMISSIONS, UserError, UserRepository
 
 LOGIN = "https://login.microsoftonline.com"
 
@@ -55,6 +55,7 @@ class Identity:
     display_name: str
     email: str | None
     is_admin: bool
+    teams: frozenset[str] | None = None  # team groups the user is in (#268); None = not known, roles left alone
 
     @property
     def roles(self) -> frozenset[str]:
@@ -90,10 +91,19 @@ class Groups:
     user: str | None = None
     admin: str | None = None
     fallback: bool = True
+    credit: str | None = None  # team groups (#268): members get both roles of the team at sign-in, and may sign in
+    submissions: str | None = None
 
     @property
     def enabled(self) -> bool:
-        return bool(self.user or self.admin)
+        return bool(self.user or self.admin or self.credit or self.submissions)
+
+    def teams(self, member_of: set[str]) -> frozenset[str] | None:
+        """The team groups among the caller's groups; None when no team group is set (roles stay as given by hand)."""
+        pairs = ((CREDIT, self.credit), (SUBMISSIONS, self.submissions))
+        if not any(gid for _, gid in pairs):
+            return None
+        return frozenset(team for team, gid in pairs if gid and gid in member_of)
 
 
 def _add_on_first_sign_in(repo: UserRepository, engine, email: str, name: str, is_admin: bool):
@@ -219,17 +229,19 @@ def identify(config: OidcConfig | None, groups: Groups = Groups()) -> Identity:
             claims.get("_claim_names") or {}
         )  # over 200 groups: Entra leaves the list out
         log_reason = "groups claim overage" if overage else "not in the groups"
-        is_admin = bool(groups.admin and groups.admin in member_of)
-        if is_admin or (groups.user and groups.user in member_of):
+        # without an Admins group (team groups only), administrators stay as marked on the Admin page
+        is_admin = bool(groups.admin in member_of) if groups.admin else bool(user and user.is_admin)
+        teams = None if overage else groups.teams(member_of)  # overage: the list is missing, so leave roles alone
+        if is_admin or (groups.user and groups.user in member_of) or teams:
             if user is None:
                 if not email:
                     _deny(engine, email, claims, "no e-mail in the token")
                 name = (claims.get("name") or email.split("@")[0]).strip()
                 user = _add_on_first_sign_in(repo, engine, email, name, is_admin)
-            return Identity(user.username, user.display_name, user.email, is_admin)
+            return Identity(user.username, user.display_name, user.email, is_admin, teams)
         if user is None or not groups.fallback:
             _deny(engine, email, claims, log_reason)
-        return Identity(user.username, user.display_name, user.email, user.is_admin)  # switch-over fallback
+        return Identity(user.username, user.display_name, user.email, user.is_admin, teams)  # switch-over fallback
     if user is None:
         _deny(engine, email, claims, "not registered")
     return Identity(user.username, user.display_name, user.email, user.is_admin)

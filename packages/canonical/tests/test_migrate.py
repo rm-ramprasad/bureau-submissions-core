@@ -57,6 +57,7 @@ MIGRATIONS = [
     "040_los_one_security",
     "041_submissions_roles",
     "042_sanction_fix_request",
+    "043_team_role_removed",
 ]
 
 

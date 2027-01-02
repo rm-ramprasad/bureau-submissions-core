@@ -13,7 +13,21 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
 
-from sqlalchemy import Boolean, Column, DateTime, Engine, ForeignKey, Index, String, Table, delete, select, update
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Engine,
+    ForeignKey,
+    Index,
+    String,
+    Table,
+    delete,
+    exists,
+    literal,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 
 from canonical.db import metadata, utcnow
@@ -49,6 +63,10 @@ CREDIT_ROLES = {CREDIT_MAKER: "Credit maker", CREDIT_CHECKER: "Credit checker"}
 SUBMISSIONS_MAKER, SUBMISSIONS_CHECKER = "SUBMISSIONS_MAKER", "SUBMISSIONS_CHECKER"
 SUBMISSIONS_ROLES = {SUBMISSIONS_MAKER: "Submissions maker", SUBMISSIONS_CHECKER: "Submissions checker"}
 TEAM_ROLES = {**SUBMISSIONS_ROLES, **CREDIT_ROLES}
+# Team roles from Entra groups (owner 2027-01-02, #268): a member of a team's group gets both roles of that team.
+CREDIT, SUBMISSIONS = "CREDIT", "SUBMISSIONS"
+TEAMS = {CREDIT: tuple(CREDIT_ROLES), SUBMISSIONS: tuple(SUBMISSIONS_ROLES)}
+BY_GROUP = "group"  # granted_by of a role the sign-in gave; only these are taken away when the user leaves the group
 
 los_user_role = Table(
     "los_user_role",
@@ -57,6 +75,17 @@ los_user_role = Table(
     Column("role", String(30), primary_key=True),
     Column("granted_by", String(100), nullable=False),
     Column("granted_at", DateTime, nullable=False),
+)
+
+
+# A role an administrator took away by hand: the sign-in never gives it back (#268, migration 043).
+team_role_removed = Table(
+    "team_role_removed",
+    metadata,
+    Column("username", String(50), ForeignKey("automn.app_user.username"), primary_key=True),
+    Column("role", String(30), primary_key=True),
+    Column("removed_by", String(100), nullable=False),
+    Column("removed_at", DateTime, nullable=False),
 )
 
 
@@ -184,11 +213,61 @@ class UserRepository:
             raise UserError(f"No user {username}")
         if (role in self.roles(user.username)) == held:
             return False
+        removed = team_role_removed.c
         with self.engine.begin() as conn:
+            # by hand: the sign-in's group sync follows it (a role taken away stays away; given back, it may sync again)
+            conn.execute(delete(team_role_removed).where(removed.username == user.username, removed.role == role))
             if held:
                 conn.execute(los_user_role.insert().values(
                     username=user.username, role=role, granted_by=by[:100], granted_at=self.clock()))  # fmt: skip
             else:
                 conn.execute(delete(los_user_role).where(
                     los_user_role.c.username == user.username, los_user_role.c.role == role))  # fmt: skip
+                conn.execute(team_role_removed.insert().values(
+                    username=user.username, role=role, removed_by=by[:100], removed_at=self.clock()))  # fmt: skip
         return True
+
+    def sync_team_roles(self, username: str, teams: frozenset[str], managed: set[str] | None = None
+                        ) -> tuple[tuple[str, ...], tuple[str, ...]]:  # fmt: skip
+        """At sign-in (#268): `teams` = the team groups the user is in; `managed` = the teams to sync (all by
+        default). Gives both roles of each, except roles an administrator took away by hand; takes away roles the
+        sign-in gave for a team whose group the user left. Roles given by hand are never taken away.
+        Returns (given, taken). Safe when two requests sync at once, or an administrator changes a role meanwhile:
+        a role is added only if it is neither held nor taken away by hand, in one statement."""
+        name = username.lower()
+        r = los_user_role.c
+        given: set[str] = set()
+        taken: set[str] = set()
+        with self.engine.connect() as conn:
+            held = {
+                row.role: row.granted_by for row in conn.execute(select(r.role, r.granted_by).where(r.username == name))
+            }
+        for team, roles in TEAMS.items():
+            if managed is not None and team not in managed:
+                continue
+            for role in roles:
+                if team in teams and role not in held:
+                    if self._give_from_group(name, role):
+                        given.add(role)
+                elif team not in teams and held.get(role) == BY_GROUP:
+                    with self.engine.begin() as conn:
+                        gone = conn.execute(delete(los_user_role).where(
+                            r.username == name, r.role == role, r.granted_by == BY_GROUP)).rowcount  # fmt: skip
+                    if gone:
+                        taken.add(role)
+        return tuple(sorted(given)), tuple(sorted(taken))
+
+    def _give_from_group(self, name: str, role: str) -> bool:
+        """Insert the role unless it is held or was taken away by hand, as one statement; False when not added."""
+        r, removed = los_user_role.c, team_role_removed.c
+        source = select(literal(name), literal(role), literal(BY_GROUP), literal(self.clock())).where(
+            ~exists().where(r.username == name, r.role == role),
+            ~exists().where(removed.username == name, removed.role == role),
+        )
+        try:
+            with self.engine.begin() as conn:
+                added = conn.execute(los_user_role.insert().from_select(
+                    ["username", "role", "granted_by", "granted_at"], source)).rowcount  # fmt: skip
+        except IntegrityError:  # another request added it a moment earlier
+            return False
+        return bool(added)

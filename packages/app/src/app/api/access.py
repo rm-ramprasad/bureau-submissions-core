@@ -16,7 +16,9 @@ from flask import abort, current_app, g, request
 
 from app import audit
 from app.api.modules import enabled_for_request
+from app.users import CREDIT as CREDIT_TEAM
 from app.users import CREDIT_ROLES, SUBMISSIONS_ROLES, UserRepository
+from app.users import SUBMISSIONS as SUBMISSIONS_TEAM
 
 CREDIT, SUBMISSIONS = frozenset(CREDIT_ROLES), frozenset(SUBMISSIONS_ROLES)
 
@@ -49,6 +51,22 @@ def needed(path: str, method: str) -> frozenset[str] | None:
     if _under(path, (LOS,)):
         return CREDIT
     return SUBMISSIONS
+
+
+def sync_teams() -> None:
+    """Team roles from Entra groups (#268), on every call so that leaving a group takes effect at once: the caller's
+    team groups give both roles of each team. The Credit team is left alone while the LOS module is off (its roles
+    are not offered on the Admin page then)."""
+    i = g.identity
+    if i.teams is None or not i.email:
+        return
+    engine = current_app.extensions["bureau_submissions"].engine
+    managed = {SUBMISSIONS_TEAM} | ({CREDIT_TEAM} if LOS_MODULE in enabled_for_request(engine) else set())
+    given, taken = UserRepository(engine).sync_team_roles(i.username, i.teams, managed)
+    for action, roles in (("ROLE_GIVEN", given), ("ROLE_TAKEN", taken)):
+        for role in roles:
+            audit.record(engine, "sign-in", action, target=i.username, after=role,
+                         reason="from group" if action == "ROLE_GIVEN" else "left the group")  # fmt: skip
 
 
 def check() -> None:

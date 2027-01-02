@@ -46,6 +46,8 @@ class Settings:
     entra_client_id: str | None = None
     entra_user_group_id: str | None = None
     entra_admin_group_id: str | None = None
+    entra_credit_group_id: str | None = None  # team groups (#268): members get both roles of the team
+    entra_submissions_group_id: str | None = None
     app_user_fallback: bool = True
     oidc_issuer: str | None = None
     oidc_jwks_uri: str | None = None
@@ -53,6 +55,8 @@ class Settings:
     oidc_groups_claim: str = "groups"
     oidc_user_group: str | None = None
     oidc_admin_group: str | None = None
+    oidc_credit_group: str | None = None
+    oidc_submissions_group: str | None = None
     frontend_dir: Path | None = None  # local development: serve the static frontend
     retention_days: int = 90
 
@@ -96,6 +100,8 @@ class Settings:
             entra_client_id=get("SUBMISSIONS_ENTRA_CLIENT_ID") or None,
             entra_user_group_id=(get("SUBMISSIONS_ENTRA_USER_GROUP_ID") or "").lower() or None,
             entra_admin_group_id=(get("SUBMISSIONS_ENTRA_ADMIN_GROUP_ID") or "").lower() or None,
+            entra_credit_group_id=(get("SUBMISSIONS_ENTRA_CREDIT_GROUP_ID") or "").lower() or None,
+            entra_submissions_group_id=(get("SUBMISSIONS_ENTRA_SUBMISSIONS_GROUP_ID") or "").lower() or None,
             app_user_fallback=_flag(get("SUBMISSIONS_APP_USER_FALLBACK"), True),
             oidc_issuer=get("SUBMISSIONS_OIDC_ISSUER") or None,
             oidc_jwks_uri=get("SUBMISSIONS_OIDC_JWKS_URI") or None,
@@ -103,6 +109,8 @@ class Settings:
             oidc_groups_claim=get("SUBMISSIONS_OIDC_GROUPS_CLAIM") or "groups",
             oidc_user_group=(get("SUBMISSIONS_OIDC_USER_GROUP") or "").lower() or None,
             oidc_admin_group=(get("SUBMISSIONS_OIDC_ADMIN_GROUP") or "").lower() or None,
+            oidc_credit_group=(get("SUBMISSIONS_OIDC_CREDIT_GROUP") or "").lower() or None,
+            oidc_submissions_group=(get("SUBMISSIONS_OIDC_SUBMISSIONS_GROUP") or "").lower() or None,
             frontend_dir=Path(frontend) if frontend else None,
             retention_days=int(get("SUBMISSIONS_RETENTION_DAYS", "90")),
         )
@@ -120,8 +128,10 @@ class Settings:
                 audiences=self.oidc_audience,
                 groups_claim=self.oidc_groups_claim,
             )
-            return config, Groups(self.oidc_user_group, self.oidc_admin_group, self.app_user_fallback)
-        groups = Groups(self.entra_user_group_id, self.entra_admin_group_id, self.app_user_fallback)
+            return config, Groups(self.oidc_user_group, self.oidc_admin_group, self.app_user_fallback,
+                                  self.oidc_credit_group, self.oidc_submissions_group)  # fmt: skip
+        groups = Groups(self.entra_user_group_id, self.entra_admin_group_id, self.app_user_fallback,
+                        self.entra_credit_group_id, self.entra_submissions_group_id)  # fmt: skip
         if self.auth == "entra" and self.entra_tenant_id and self.entra_client_id:
             return OidcConfig.entra(self.entra_tenant_id, self.entra_client_id), groups
         return None, groups

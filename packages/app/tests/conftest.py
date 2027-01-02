@@ -94,7 +94,7 @@ def make_api(engine, tmp_path, dispatcher):  # noqa: F811
             auth,
             entra.get("oidc") or (OidcConfig.entra(tid, cid) if tid and cid else None),
             Groups(entra.get("entra_user_group_id"), entra.get("entra_admin_group_id"),
-                   entra.get("app_user_fallback", True)),
+                   entra.get("app_user_fallback", True), entra.get("credit_group"), entra.get("submissions_group")),
         )  # fmt: skip
         services = ApiServices.build(
             engine, store or LocalFileStore(tmp_path), app_dispatcher or dispatcher, exports, tenant=None,
